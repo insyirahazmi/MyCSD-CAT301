@@ -1,0 +1,34 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python FastAPI
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Flutter
+.dart_tool/
+build/
+.flutter-plugins-dependencies
+
+# Supabase
+supabase/.temp/
+
+# Firebase private credentials
+*service-account*.json
+*firebase-adminsdk*.json
+
+# IDE
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
