@@ -38,6 +38,8 @@ dependencies:
   google_fonts: ^9.0.0
   supabase_flutter: ^2.18.5
   image_picker: ^1.2.4
+  table_calendar: ^3.3.0
+  intl: ^0.20.3
 
 dev_dependencies:
   flutter_test:
