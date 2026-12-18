@@ -1,8 +1,11 @@
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/app_theme.dart';
 import 'signup.dart';
 import 'forgot_password.dart';
+import 'onboarding_survey.dart';
+import '../edm/edm_ui.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -12,24 +15,174 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  final supabase = Supabase.instance.client;
+
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
   final formKey = GlobalKey<FormState>();
 
   bool isStudent = true;
   bool hidePassword = true;
+  bool isLoading = false;
 
+  // Display messages
   void showMessage(String message) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message)),
     );
   }
 
-  void login() {
+  // ==========================================
+  // SUPABASE LOGIN
+  // ==========================================
+
+  Future<void> login() async {
+    if (isLoading) return;
     if (!formKey.currentState!.validate()) return;
 
-    // Supabase authentication will be added later.
-    showMessage('Login form validated successfully.');
+    final selectedStudent = isStudent;
+
+    setState(() {
+      isLoading = true;
+    });
+
+    bool signedIn = false;
+
+    try {
+      // Authenticate email and password
+      final response = await supabase.auth.signInWithPassword(
+        email: emailController.text.trim(),
+        password: passwordController.text,
+      );
+
+      final user = response.user;
+
+      signedIn = response.session != null;
+
+      if (user == null || response.session == null) {
+        throw Exception('Login failed.');
+      }
+
+      // ======================================
+      // STUDENT LOGIN
+      // ======================================
+
+      if (selectedStudent) {
+        final student = await supabase
+            .from('student')
+            .select('user_id, full_name, survey_completed')
+            .eq('user_id', user.id)
+            .maybeSingle();
+
+        if (!mounted) return;
+
+        if (student == null) {
+          showMessage('Student account not found.');
+          return;
+        }
+
+        // Check whether onboarding survey is completed
+        if (student['survey_completed'] != true) {
+          final completed = await Navigator.push<bool>(
+            context,
+            MaterialPageRoute<bool>(
+              builder: (context) =>
+                  const OnboardingSurveyPage(),
+            ),
+          );
+
+          if (!mounted) return;
+
+          // Do not enter homepage if survey is incomplete
+          if (completed != true) {
+            showMessage(
+              'Please complete your onboarding survey.',
+            );
+            return;
+          }
+        }
+
+        // Retrieve the student's actual name
+        final studentName =
+            student['full_name'].toString();
+
+        passwordController.clear();
+
+        // Open Module 1 student homepage
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (context) => StudentHomePage(
+              studentName: studentName,
+            ),
+          ),
+        );
+      }
+
+      // ======================================
+      // ORGANISER LOGIN
+      // ======================================
+
+      else {
+        final organiser = await supabase
+            .from('organiser')
+            .select('orga_id, orga_name')
+            .eq('orga_id', user.id)
+            .maybeSingle();
+
+        if (!mounted) return;
+
+        if (organiser == null) {
+          showMessage('Organiser account not found.');
+        } else {
+          showMessage(
+            'Welcome, ${organiser['orga_name']}! '
+            'Organiser login successful.',
+          );
+
+          // Organiser verification and dashboard
+          // navigation will be implemented next.
+        }
+      }
+    }
+
+    // ======================================
+    // HANDLE ERRORS
+    // ======================================
+
+    on AuthException catch (e) {
+      showMessage(e.message);
+    } catch (e) {
+      debugPrint('Login error: $e');
+
+      showMessage(
+        'Login failed. Please try again.',
+      );
+    } finally {
+      // For students, this runs only after they
+      // leave the homepage or cancel onboarding.
+      // Organisers remain in temporary testing mode.
+
+      if (signedIn) {
+        try {
+          await supabase.auth.signOut();
+        } catch (e) {
+          debugPrint('Sign-out error: $e');
+
+          showMessage(
+            'Unable to sign out. Please try again.',
+          );
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          isLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -38,6 +191,10 @@ class _LoginPageState extends State<LoginPage> {
     passwordController.dispose();
     super.dispose();
   }
+
+  // ==========================================
+  // DECORATIVE CIRCLES
+  // ==========================================
 
   Widget decorativeCircle(double size, Color color) {
     return Container(
@@ -49,6 +206,10 @@ class _LoginPageState extends State<LoginPage> {
       ),
     );
   }
+
+  // ==========================================
+  // HEADER DESIGN
+  // ==========================================
 
   Widget buildHeader() {
     return Container(
@@ -145,16 +306,27 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  // ==========================================
+  // STUDENT / ORGANISER ROLE SELECTOR
+  // ==========================================
+
   Widget roleButton(String label, bool student) {
     final selected = isStudent == student;
 
     return Expanded(
       child: GestureDetector(
         onTap: () {
-          setState(() {
+          if (isStudent != student) {
+            setState(() {
             isStudent = student;
+            emailController.clear();
+            passwordController.clear();
+            hidePassword = true;
           });
-        },
+
+    formKey.currentState?.reset();
+  }
+},
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(
@@ -198,6 +370,10 @@ class _LoginPageState extends State<LoginPage> {
     );
   }
 
+  // ==========================================
+  // LOGIN FORM
+  // ==========================================
+
   Widget buildLoginForm() {
     return Padding(
       padding: const EdgeInsets.all(28),
@@ -222,8 +398,10 @@ class _LoginPageState extends State<LoginPage> {
 
             const SizedBox(height: 8),
 
+            // Email field
             TextFormField(
               controller: emailController,
+              enabled: !isLoading,
               keyboardType: TextInputType.emailAddress,
               decoration: InputDecoration(
                 hintText: isStudent
@@ -235,6 +413,7 @@ class _LoginPageState extends State<LoginPage> {
                     !value.trim().contains('@')) {
                   return 'Enter a valid email address';
                 }
+
                 return null;
               },
             ),
@@ -250,8 +429,10 @@ class _LoginPageState extends State<LoginPage> {
 
             const SizedBox(height: 8),
 
+            // Password field
             TextFormField(
               controller: passwordController,
+              enabled: !isLoading,
               obscureText: hidePassword,
               decoration: InputDecoration(
                 hintText: 'Enter your password',
@@ -273,29 +454,43 @@ class _LoginPageState extends State<LoginPage> {
                 if (value == null || value.isEmpty) {
                   return 'Enter your password';
                 }
+
                 return null;
               },
             ),
 
             const SizedBox(height: 20),
 
+            // Sign in button
             FilledButton(
-              onPressed: login,
-              child: const Text('Sign in'),
+              onPressed: isLoading ? null : login,
+              child: isLoading
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Sign in'),
             ),
 
             const SizedBox(height: 16),
 
+            // Forgot password
             TextButton(
-              onPressed: () {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (context) =>
-                      const ForgotPasswordPage(),
-                  ),
-                );
-              },
+              onPressed: isLoading
+                  ? null
+                  : () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              const ForgotPasswordPage(),
+                        ),
+                      );
+                    },
               child: const Text(
                 'Forgot password?',
                 style: TextStyle(
@@ -306,6 +501,7 @@ class _LoginPageState extends State<LoginPage> {
 
             const SizedBox(height: 45),
 
+            // Create account
             Row(
               mainAxisAlignment:
                   MainAxisAlignment.center,
@@ -316,18 +512,22 @@ class _LoginPageState extends State<LoginPage> {
                     color: AppColors.muted,
                   ),
                 ),
+
                 Flexible(
                   child: TextButton(
-                    onPressed: () {
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => SignupPage(
-                            isStudent: isStudent,
-                          ),
-                        ),
-                      );
-                    },
+                    onPressed: isLoading
+                        ? null
+                        : () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (context) =>
+                                    SignupPage(
+                                  isStudent: isStudent,
+                                ),
+                              ),
+                            );
+                          },
                     child: const Text(
                       'Create an account',
                       style: TextStyle(
@@ -343,6 +543,10 @@ class _LoginPageState extends State<LoginPage> {
       ),
     );
   }
+
+  // ==========================================
+  // MAIN LOGIN PAGE
+  // ==========================================
 
   @override
   Widget build(BuildContext context) {
@@ -363,6 +567,106 @@ class _LoginPageState extends State<LoginPage> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+// ============================================
+// STUDENT HOMEPAGE
+// ============================================
+
+class StudentHomePage extends StatefulWidget {
+  final String studentName;
+
+  const StudentHomePage({
+    super.key,
+    required this.studentName,
+  });
+
+  @override
+  State<StudentHomePage> createState() =>
+      _StudentHomePageState();
+}
+
+class _StudentHomePageState
+    extends State<StudentHomePage> {
+
+  // Temporary event store from Module 1
+  final store = EdmDemoStore();
+
+  @override
+  void dispose() {
+    store.dispose();
+    super.dispose();
+  }
+
+  // Logout confirmation
+  Future<void> logout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Logout'),
+          content: const Text(
+            'Are you sure you want to log out?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, false);
+              },
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Logout'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted) return;
+
+    if (confirmed == true) {
+      // Return to login page.
+      // The login function then signs out from Supabase.
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        title: const Text(
+          'MyCSD Events',
+          style: TextStyle(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        actions: [
+          IconButton(
+            tooltip: 'Logout',
+            onPressed: logout,
+            icon: const Icon(
+              Icons.logout_rounded,
+              color: AppColors.green,
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
+
+      // Module 1 student discovery page
+      body: EdmDiscoverPage(
+        store: store,
+        studentName: widget.studentName,
+        recommendedIds: const [],
       ),
     );
   }

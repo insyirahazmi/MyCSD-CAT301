@@ -1,5 +1,6 @@
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/app_theme.dart';
 
 class SignupPage extends StatefulWidget {
@@ -15,18 +16,48 @@ class SignupPage extends StatefulWidget {
 }
 
 class _SignupPageState extends State<SignupPage> {
+  final supabase = Supabase.instance.client;
   final formKey = GlobalKey<FormState>();
 
   final nameController = TextEditingController();
+  final matricController = TextEditingController();
   final organisationController = TextEditingController();
+  final registrationCodeController = TextEditingController();
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
   final confirmPasswordController = TextEditingController();
+
+  String? selectedSchool;
+  String? selectedYear;
+
+  final List<String> schools = [
+    'School of Computer Sciences',
+    'School of Mathematical Sciences',
+    'School of Physics',
+    'School of Chemical Sciences',
+    'School of Biological Sciences',
+    'School of Educational Studies',
+    'School of Management',
+    'School of Social Sciences',
+    'School of Humanities',
+    'School of Communication',
+    'School of the Arts',
+    'School of Pharmaceutical Sciences',
+    'Other',
+  ];
+
+  final List<String> years = [
+    'Year 1',
+    'Year 2',
+    'Year 3',
+    'Year 4',
+  ];
 
   late bool isStudent;
 
   bool hidePassword = true;
   bool hideConfirmPassword = true;
+  bool isLoading = false;
 
   @override
   void initState() {
@@ -37,28 +68,72 @@ class _SignupPageState extends State<SignupPage> {
   @override
   void dispose() {
     nameController.dispose();
+    matricController.dispose();
     organisationController.dispose();
+    registrationCodeController.dispose();
     emailController.dispose();
     passwordController.dispose();
     confirmPasswordController.dispose();
     super.dispose();
+}
+
+  void showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
   }
 
-  // Temporary registration function
-  void signup() {
-    if (!formKey.currentState!.validate()) return;
+  // Create Auth account. The database trigger creates its profile.
+  Future<void> signup() async {
+    if (isLoading || !formKey.currentState!.validate()) return;
 
-    // Supabase authentication will be added later.
+    final registeringStudent = isStudent;
+    final email = emailController.text.trim().toLowerCase();
+    final password = passwordController.text;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          isStudent
-              ? 'Student form validated. Onboarding coming soon.'
-              : 'Organiser form validated successfully.',
-        ),
-      ),
-    );
+    final Map<String, dynamic> data = registeringStudent
+        ? {
+            'mycsd_signup_type': 'student',
+            'full_name': nameController.text.trim(),
+            'matric_num': matricController.text.trim(),
+            'school': selectedSchool!,
+            'year_of_study': int.parse(selectedYear!.split(' ').last),
+          }
+        : {
+            'mycsd_signup_type': 'organiser',
+            'orga_name': organisationController.text.trim(),
+            'orga_registration_code': registrationCodeController.text.trim().toUpperCase(),
+          };
+
+    setState(() => isLoading = true);
+
+    try {
+      final response = await supabase.auth.signUp(
+        email: email,
+        password: password,
+        data: data,
+      );
+
+      if (response.session == null) {
+        // Email confirmation can also hide whether an account exists.
+        showMessage('If registration is available, check your email to confirm your account.');
+      } else {
+        // Login is still in test mode: return to the login screen.
+        await supabase.auth.signOut();
+        showMessage(registeringStudent
+            ? 'Student account created. Please sign in.'
+            : 'Organiser account created. Awaiting administrator verification.');
+      }
+
+      if (mounted) Navigator.pop(context);
+    } on AuthException catch (e) {
+      showMessage(e.message);
+    } catch (e) {
+      showMessage('Registration could not be completed. Please try signing in or check with your administrator.');
+    } finally {
+      if (mounted) setState(() => isLoading = false);
+    }
   }
 
   // Decorative circles
@@ -123,7 +198,7 @@ class _SignupPageState extends State<SignupPage> {
                 IconButton(
                   padding: EdgeInsets.zero,
                   alignment: Alignment.centerLeft,
-                  onPressed: () {
+                  onPressed: isLoading ? null : () {
                     Navigator.pop(context);
                   },
                   icon: const Icon(
@@ -168,7 +243,7 @@ class _SignupPageState extends State<SignupPage> {
 
     return Expanded(
       child: GestureDetector(
-        onTap: () {
+        onTap: isLoading ? null : () {
           setState(() {
             isStudent = student;
           });
@@ -225,6 +300,7 @@ class _SignupPageState extends State<SignupPage> {
     TextInputType keyboardType = TextInputType.text,
     bool obscureText = false,
     Widget? suffixIcon,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -240,13 +316,64 @@ class _SignupPageState extends State<SignupPage> {
 
         TextFormField(
           controller: controller,
+          enabled: !isLoading,
           keyboardType: keyboardType,
           obscureText: obscureText,
           validator: validator,
+          inputFormatters: inputFormatters,
           decoration: InputDecoration(
             hintText: hint,
             suffixIcon: suffixIcon,
           ),
+        ),
+
+        const SizedBox(height: 18),
+      ],
+    );
+  }
+
+  // Reusable dropdown field
+  Widget buildDropdown({
+    required String label,
+    required String hint,
+    required String? selectedValue,
+    required List<String> items,
+    required ValueChanged<String?> onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+
+        const SizedBox(height: 8),
+
+        DropdownButtonFormField<String>(
+          initialValue: selectedValue,
+          isExpanded: true,
+          decoration: InputDecoration(
+            hintText: hint,
+          ),
+          items: items.map((item) {
+            return DropdownMenuItem<String>(
+              value: item,
+              child: Text(
+                item,
+                overflow: TextOverflow.ellipsis,
+              ),
+            );
+          }).toList(),
+          onChanged: isLoading ? null : onChanged,
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return 'Please select $label';
+            }
+            return null;
+          },
         ),
 
         const SizedBox(height: 18),
@@ -267,33 +394,65 @@ class _SignupPageState extends State<SignupPage> {
 
             const SizedBox(height: 24),
 
-            // Full name
-            buildField(
-              label: 'Full name',
-              hint: 'Enter your full name',
-              controller: nameController,
-              validator: (value) {
-                if (value == null || value.trim().isEmpty) {
-                  return 'Enter your full name';
-                }
-                return null;
-              },
-            ),
-
-            // Only displayed for organisers
-            if (!isStudent)
+            // Student registration fields
+            if (isStudent) ...[
+              buildField(
+                label: 'Full name',
+                hint: 'Enter your full name',
+                controller: nameController,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter your full name' : null,
+              ),
+              buildField(
+                label: 'Matric number',
+                hint: 'Enter your matric number',
+                controller: matricController,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter your matric number' : null,
+              ),
+              buildDropdown(
+                label: 'School',
+                hint: 'Select your school',
+                selectedValue: selectedSchool,
+                items: schools,
+                onChanged: (value) => setState(() => selectedSchool = value),
+              ),
+              buildDropdown(
+                label: 'Year of study',
+                hint: 'Select your year',
+                selectedValue: selectedYear,
+                items: years,
+                onChanged: (value) => setState(() => selectedYear = value),
+              ),
+            ] else ...[
+              // Organiser registration fields
               buildField(
                 label: 'Organisation / Society name',
                 hint: 'Enter organisation name',
                 controller: organisationController,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? 'Enter your organisation name' : null,
+              ),
+              buildField(
+                label: 'University registration code',
+                hint: 'e.g. C1001',
+                controller: registrationCodeController,
                 validator: (value) {
-                  if (value == null ||
-                      value.trim().isEmpty) {
-                    return 'Enter your organisation name';
+                  if (value == null || !RegExp(r'^C[0-9]{4}$')
+                      .hasMatch(value.trim().toUpperCase())) {
+                    return 'Enter a code in the format C1234';
                   }
                   return null;
                 },
               ),
+              const Text(
+                'Your account requires administrator verification.',
+                style: TextStyle(color: AppColors.muted),
+              ),
+              const SizedBox(height: 18),
+            ],
 
             // Email
             buildField(
@@ -378,8 +537,17 @@ class _SignupPageState extends State<SignupPage> {
             const SizedBox(height: 6),
 
             FilledButton(
-              onPressed: signup,
-              child: const Text('Create account'),
+              onPressed: isLoading ? null : signup,
+              child: isLoading
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Create account'),
             ),
 
             const SizedBox(height: 24),
@@ -397,7 +565,7 @@ class _SignupPageState extends State<SignupPage> {
                 ),
 
                 TextButton(
-                  onPressed: () {
+                  onPressed: isLoading ? null : () {
                     Navigator.pop(context);
                   },
                   child: const Text(
