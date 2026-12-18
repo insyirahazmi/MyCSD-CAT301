@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:mobile/src/screens/profile/student_profile.dart';
 
 // Colours from the group's original design.
 class EdmColors {
