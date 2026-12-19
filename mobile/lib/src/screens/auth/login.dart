@@ -136,14 +136,26 @@ class _LoginPageState extends State<LoginPage> {
 
         if (organiser == null) {
           showMessage('Organiser account not found.');
-        } else {
-          showMessage(
-            'Welcome, ${organiser['orga_name']}! '
-            'Organiser login successful.',
-          );
+          return;
+        }
 
-          // Organiser verification and dashboard
-          // navigation will be implemented next.
+        passwordController.clear();
+
+        // Keep the session open until the organiser leaves My events.
+        final store = EdmDemoStore();
+        try {
+          await Navigator.push<void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (context) => EdmOrganizerPage(
+                store: store,
+                orgaId: organiser['orga_id'].toString(),
+                organiser: organiser['orga_name'].toString(),
+              ),
+            ),
+          );
+        } finally {
+          store.dispose();
         }
       }
     }
@@ -161,10 +173,7 @@ class _LoginPageState extends State<LoginPage> {
         'Login failed. Please try again.',
       );
     } finally {
-      // For students, this runs only after they
-      // leave the homepage or cancel onboarding.
-      // Organisers remain in temporary testing mode.
-
+      // Sign out after leaving either dashboard or stopping login early.
       if (signedIn) {
         try {
           await supabase.auth.signOut();
