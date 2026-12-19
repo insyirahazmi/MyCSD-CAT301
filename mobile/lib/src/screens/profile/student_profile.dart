@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/app_theme.dart';
+import 'edit_student_profile.dart';
+import '../auth/onboarding_survey.dart';
+import '../auth/change_password.dart';
 
 class StudentProfilePage extends StatefulWidget {
   const StudentProfilePage({super.key});
 
   @override
-  State<StudentProfilePage> createState() =>
-      _StudentProfilePageState();
+  State<StudentProfilePage> createState() => _StudentProfilePageState();
 }
 
-class _StudentProfilePageState
-    extends State<StudentProfilePage> {
+class _StudentProfilePageState extends State<StudentProfilePage> {
   final supabase = Supabase.instance.client;
-
   late Future<Map<String, dynamic>?> profileFuture;
 
   @override
@@ -32,9 +32,7 @@ class _StudentProfilePageState
 
     return await supabase
         .from('student')
-        .select(
-          'full_name, matric_num, student_email, school, year_of_study',
-        )
+        .select('user_id, full_name, matric_num, student_email, school, year_of_study')
         .eq('user_id', user.id)
         .maybeSingle();
   }
@@ -45,11 +43,53 @@ class _StudentProfilePageState
     });
   }
 
-  Widget profileItem(
-    IconData icon,
-    String label,
-    String value,
-  ) {
+  Future<void> editProfile(Map<String, dynamic> student) async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => EditStudentProfilePage(student: student),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      reloadProfile();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Profile updated successfully.')),
+      );
+    }
+  }
+
+  Future<void> editPreferences() async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const OnboardingSurveyPage(isEditing: true),
+      ),
+    );
+
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Preferences updated successfully.')),
+      );
+    }
+  }
+
+  Future<void> changePassword() async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const ChangePasswordPage(),
+      ),
+    );
+
+    if (changed == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Password changed successfully.')),
+      );
+    }
+  }
+
+  Widget profileItem(IconData icon, String label, String value) {
     return ListTile(
       leading: Icon(icon, color: AppColors.green),
       title: Text(label),
@@ -63,15 +103,11 @@ class _StudentProfilePageState
       appBar: AppBar(
         title: const Text('My Profile'),
       ),
-
       body: FutureBuilder<Map<String, dynamic>?>(
         future: profileFuture,
         builder: (context, snapshot) {
-          if (snapshot.connectionState ==
-              ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(),
-            );
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
           }
 
           if (snapshot.hasError || snapshot.data == null) {
@@ -87,9 +123,7 @@ class _StudentProfilePageState
                           : 'Student profile not found. Please sign in.',
                       textAlign: TextAlign.center,
                     ),
-
                     const SizedBox(height: 12),
-
                     OutlinedButton(
                       onPressed: reloadProfile,
                       child: const Text('Try again'),
@@ -104,9 +138,7 @@ class _StudentProfilePageState
 
           return Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: 480,
-              ),
+              constraints: const BoxConstraints(maxWidth: 480),
               child: ListView(
                 padding: const EdgeInsets.all(20),
                 children: [
@@ -116,7 +148,6 @@ class _StudentProfilePageState
                       color: AppColors.green,
                       borderRadius: BorderRadius.circular(24),
                     ),
-
                     child: Column(
                       children: [
                         const CircleAvatar(
@@ -128,9 +159,7 @@ class _StudentProfilePageState
                             color: AppColors.green,
                           ),
                         ),
-
                         const SizedBox(height: 16),
-
                         Text(
                           student['full_name'].toString(),
                           textAlign: TextAlign.center,
@@ -140,21 +169,15 @@ class _StudentProfilePageState
                             color: AppColors.white,
                           ),
                         ),
-
                         const SizedBox(height: 4),
-
                         Text(
                           student['matric_num'].toString(),
-                          style: const TextStyle(
-                            color: AppColors.white,
-                          ),
+                          style: const TextStyle(color: AppColors.white),
                         ),
                       ],
                     ),
                   ),
-
                   const SizedBox(height: 24),
-
                   const Text(
                     'Personal Information',
                     style: TextStyle(
@@ -162,9 +185,7 @@ class _StudentProfilePageState
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-
                   const SizedBox(height: 10),
-
                   Card(
                     color: AppColors.white,
                     child: Column(
@@ -174,24 +195,38 @@ class _StudentProfilePageState
                           'Student email',
                           student['student_email'].toString(),
                         ),
-
                         const Divider(height: 1),
-
                         profileItem(
                           Icons.school_outlined,
                           'School',
                           student['school'].toString(),
                         ),
-
                         const Divider(height: 1),
-
                         profileItem(
                           Icons.calendar_today_outlined,
                           'Year of study',
-                          student['year_of_study'].toString(),
+                          "Year ${student['year_of_study']}",
                         ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 20),
+                  FilledButton.icon(
+                    onPressed: () => editProfile(student),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit profile'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: editPreferences,
+                    icon: const Icon(Icons.tune),
+                    label: const Text('Edit event preferences'),
+                  ),
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: changePassword,
+                    icon: const Icon(Icons.lock_outline),
+                    label: const Text('Change password'),
                   ),
                 ],
               ),

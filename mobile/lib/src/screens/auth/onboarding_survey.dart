@@ -3,7 +3,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/app_theme.dart';
 
 class OnboardingSurveyPage extends StatefulWidget {
-  const OnboardingSurveyPage({super.key});
+  const OnboardingSurveyPage({
+    super.key,
+    this.isEditing = false,
+  });
+
+  final bool isEditing;
 
   @override
   State<OnboardingSurveyPage> createState() =>
@@ -28,6 +33,9 @@ class _OnboardingSurveyPageState
   bool isLoading = true;
   bool isSaving = false;
   String? loadError;
+  String? editNotice;
+  String? savedTimes;
+  late final String? accountId;
 
   // Options retrieved from Supabase
   List<Map<String, dynamic>> organisers = [];
@@ -49,6 +57,7 @@ class _OnboardingSurveyPageState
   @override
   void initState() {
     super.initState();
+    accountId = supabase.auth.currentUser?.id;
     loadOptions();
   }
 
@@ -68,9 +77,15 @@ class _OnboardingSurveyPageState
     setState(() {
       isLoading = true;
       loadError = null;
+      editNotice = null;
     });
 
     try {
+      if (accountId == null ||
+          supabase.auth.currentUser?.id != accountId) {
+        throw StateError('Please sign in again.');
+      }
+
       final orgaData = await supabase
           .rpc('get_verified_organisers');
 
@@ -112,6 +127,10 @@ class _OnboardingSurveyPageState
         times =
             List<Map<String, dynamic>>.from(timeData);
       });
+
+      if (widget.isEditing) {
+        await loadSavedPreferences();
+      }
     } catch (e) {
       debugPrint('Load survey error: $e');
 
@@ -129,6 +148,103 @@ class _OnboardingSurveyPageState
     }
   }
 
+  // Retrieve selected IDs belonging to the student's existing survey.
+  Future<Set<T>> getSavedChoices<T extends Object>(
+    String table,
+    String column,
+    int surveyId,
+  ) async {
+    final rows = await supabase
+        .from(table)
+        .select(column)
+        .eq('survey_id', surveyId);
+
+    return rows.map((row) => row[column] as T).toSet();
+  }
+
+  // Preselect the student's existing preferences in edit mode.
+  Future<void> loadSavedPreferences() async {
+    final saved = await supabase
+        .from('user_preferences')
+        .select('survey_id, budget, day, mode, times')
+        .eq('user_id', accountId!)
+        .maybeSingle();
+
+    if (saved == null) return;
+
+    final surveyId = saved['survey_id'] as int;
+
+    final oldOrganisers = await getSavedChoices<String>(
+      'preferred_orga', 'orga_id', surveyId,
+    );
+    final oldActivities = await getSavedChoices<int>(
+      'preferred_activity', 'activity_id', surveyId,
+    );
+    final oldCores = await getSavedChoices<int>(
+      'preferred_core', 'core_id', surveyId,
+    );
+    final oldLevels = await getSavedChoices<int>(
+      'preferred_level', 'level_id', surveyId,
+    );
+    final oldTimes = await getSavedChoices<int>(
+      'preferred_time', 'time_id', surveyId,
+    );
+
+    // Keep only options still available in the survey.
+    // In particular, an organiser may no longer be verified.
+    final oldCount = oldOrganisers.length + oldActivities.length +
+        oldCores.length + oldLevels.length + oldTimes.length;
+
+    oldOrganisers.retainAll(organisers.map((row) => row['orga_id'] as String));
+    oldActivities.retainAll(activities.map((row) => row['activity_id'] as int));
+    oldCores.retainAll(cores.map((row) => row['core_id'] as int));
+    oldLevels.retainAll(levels.map((row) => row['level_id'] as int));
+    oldTimes.retainAll(times.map((row) => row['time_id'] as int));
+
+    final availableCount = oldOrganisers.length + oldActivities.length +
+        oldCores.length + oldLevels.length + oldTimes.length;
+
+    final oldBudget = double.tryParse(saved['budget']?.toString() ?? '');
+    var budgetLabel = '';
+
+    for (final option in budgetOptions.entries) {
+      if (option.value == oldBudget) {
+        budgetLabel = option.key;
+        break;
+      }
+    }
+
+    if (!mounted) return;
+
+    setState(() {
+      selectedOrganisers
+        ..clear()
+        ..addAll(oldOrganisers);
+      selectedActivities
+        ..clear()
+        ..addAll(oldActivities);
+      selectedCores
+        ..clear()
+        ..addAll(oldCores);
+      selectedLevels
+        ..clear()
+        ..addAll(oldLevels);
+      selectedTimes
+        ..clear()
+        ..addAll(oldTimes);
+
+      selectedDay = saved['day'].toString();
+      selectedMode = saved['mode'].toString();
+      selectedBudget = budgetLabel;
+      savedTimes = saved['times']?.toString();
+
+      if (oldCount != availableCount) {
+        editNotice = 'Some previously saved options are no longer available. '
+            'Please review your choices before saving.';
+      }
+    });
+  }
+
   // ==========================================
   // SAVE STUDENT PREFERENCES
   // ==========================================
@@ -136,7 +252,8 @@ class _OnboardingSurveyPageState
   Future<void> saveSurvey() async {
     if (isSaving) return;
 
-    if (supabase.auth.currentUser == null) {
+    if (accountId == null ||
+        supabase.auth.currentUser?.id != accountId) {
       showMessage('Please log in again.');
       return;
     }
@@ -150,6 +267,13 @@ class _OnboardingSurveyPageState
         'Please select at least one option '
         'in every preference category.',
       );
+      return;
+    }
+
+    if (selectedOrganisers.length > 5 ||
+        selectedActivities.length > 5 ||
+        selectedCores.length > 5) {
+      showMessage('Please select at most five organisers, activities and cores.');
       return;
     }
 
@@ -176,13 +300,13 @@ class _OnboardingSurveyPageState
           'p_level_ids': selectedLevels.toList(),
           'p_core_ids': selectedCores.toList(),
           'p_time_ids': selectedTimes.toList(),
-          'p_times': null,
+          'p_times': savedTimes,
         },
       );
 
       if (!mounted) return;
 
-      // Return successful result to the login page.
+      // Return success to the login page or student profile.
       Navigator.pop(context, true);
     } catch (e) {
       debugPrint('Save survey error: $e');
@@ -244,9 +368,11 @@ class _OnboardingSurveyPageState
 
           const SizedBox(height: 18),
 
-          const Text(
-            'Make it\nyour campus',
-            style: TextStyle(
+          Text(
+            widget.isEditing
+                ? 'Edit event\npreferences'
+                : 'Make it\nyour campus',
+            style: const TextStyle(
               color: AppColors.white,
               fontSize: 34,
               fontWeight: FontWeight.w800,
@@ -256,10 +382,12 @@ class _OnboardingSurveyPageState
 
           const SizedBox(height: 14),
 
-          const Text(
-            'Tell us what you enjoy so we can '
-            'recommend events that match your interests.',
-            style: TextStyle(
+          Text(
+            widget.isEditing
+                ? 'Review and update the event preferences you saved earlier.'
+                : 'Tell us what you enjoy so we can '
+                  'recommend events that match your interests.',
+            style: const TextStyle(
               color: AppColors.white,
               fontSize: 14,
               height: 1.5,
@@ -434,6 +562,14 @@ class _OnboardingSurveyPageState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (editNotice != null) ...[
+            Text(
+              editNotice!,
+              style: const TextStyle(color: AppColors.muted),
+            ),
+            const SizedBox(height: 18),
+          ],
+
           buildChoices<String>(
             title: '1. Interested clubs and societies',
             description: 'Select 1 to 5 organisers.',
@@ -535,12 +671,15 @@ class _OnboardingSurveyPageState
                       color: Colors.white,
                     ),
                   )
-                : const Text('Complete my preferences'),
+                : Text(widget.isEditing
+                    ? 'Save preferences'
+                    : 'Complete my preferences'),
           ),
 
           const SizedBox(height: 14),
 
-          const Text(
+          if (!widget.isEditing)
+            const Text(
             'You can update your preferences later '
             'in your profile settings.',
             textAlign: TextAlign.center,

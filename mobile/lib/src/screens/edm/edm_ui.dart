@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile/src/screens/profile/student_profile.dart';
+import 'package:mobile/src/screens/profile/organiser_profile.dart';
+import 'package:mobile/src/screens/recommendation/recommendation_section.dart';
 
 // Colours from the group's original design.
 class EdmColors {
@@ -174,7 +176,8 @@ Widget poster(EdmEvent e, {double height = 180}) => Container(height: height,wid
   : Center(child: Column(mainAxisSize: MainAxisSize.min,children: [Icon(coreIcon(e.core),size: 40),const SizedBox(height: 8),const Text('Event poster')])));
 
 class EdmDiscoverPage extends StatefulWidget {
-  const EdmDiscoverPage({super.key,required this.store,this.studentName='Aisha',this.recommendedIds=const [],this.onRegister,this.onBookmark});
+  const EdmDiscoverPage({super.key,required this.store,this.studentName='Aisha',this.recommendedIds=const [],this.onRegister,this.onBookmark,this.liveRecommendations=false});
+  final bool liveRecommendations;
   final EdmDemoStore store; final String studentName; final List<String> recommendedIds;
   final EdmEventAction? onRegister, onBookmark;
   @override State<EdmDiscoverPage> createState()=>_EdmDiscoverPageState();
@@ -293,7 +296,8 @@ class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
       Row(children:[Expanded(child:TextField(onChanged:(s)=>setState(()=>query=s),decoration:const InputDecoration(hintText:'Search events, clubs, venues',prefixIcon:Icon(Icons.search)))),const SizedBox(width:10),FilledButton(onPressed:filters,style:FilledButton.styleFrom(minimumSize:const Size(54,54),padding:const EdgeInsets.all(15)),child:const Icon(Icons.tune))]),
       const SizedBox(height:14),SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:['All',...edmCores].map((s)=>Padding(padding:const EdgeInsets.only(right:8),child:ChoiceChip(label:Text(s),selected:core==s,selectedColor:EdmColors.green,backgroundColor:s=='All'?EdmColors.tint:coreColor(s),labelStyle:TextStyle(color:core==s||s=='Entrepreneurship'?EdmColors.white:EdmColors.ink,fontWeight:FontWeight.w700),showCheckmark:false,onSelected:(_)=>setState(()=>core=s)))).toList())),
       const SizedBox(height:24),
-      if(recommended.isNotEmpty)...[heading('✧  Recommended for you'),const SizedBox(height:12),InkWell(onTap:()=>details(recommended.first),borderRadius:BorderRadius.circular(22),child:panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[EdmPill(recommended.first.core,EdmColors.white),const SizedBox(height:10),heading(recommended.first.name),const SizedBox(height:8),Text('${dateLabel(recommended.first.start)} · ${timeLabel(context,recommended.first.start)}'),Text('${recommended.first.venue} · ${recommended.first.organiser}'),const SizedBox(height:12),if(recommended.first.quota!=null)...[Text('${recommended.first.confirmedCount} / ${recommended.first.quota} seats'),LinearProgressIndicator(value:(recommended.first.confirmedCount/recommended.first.quota!).clamp(0.0,1.0).toDouble())],const Align(alignment:Alignment.centerRight,child:Icon(Icons.arrow_circle_right,size:36,color:EdmColors.green))]),color:EdmColors.yellow,border:false)),const SizedBox(height:24)],
+      if(widget.liveRecommendations)...[const RecommendationSection(),const SizedBox(height:24)]
+      else if(recommended.isNotEmpty)...[heading('✧  Recommended for you'),const SizedBox(height:12),InkWell(onTap:()=>details(recommended.first),borderRadius:BorderRadius.circular(22),child:panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[EdmPill(recommended.first.core,EdmColors.white),const SizedBox(height:10),heading(recommended.first.name),const SizedBox(height:8),Text('${dateLabel(recommended.first.start)} · ${timeLabel(context,recommended.first.start)}'),Text('${recommended.first.venue} · ${recommended.first.organiser}'),const SizedBox(height:12),if(recommended.first.quota!=null)...[Text('${recommended.first.confirmedCount} / ${recommended.first.quota} seats'),LinearProgressIndicator(value:(recommended.first.confirmedCount/recommended.first.quota!).clamp(0.0,1.0).toDouble())],const Align(alignment:Alignment.centerRight,child:Icon(Icons.arrow_circle_right,size:36,color:EdmColors.green))]),color:EdmColors.yellow,border:false)),const SizedBox(height:24)],
       heading('Upcoming events'),const SizedBox(height:12),
       if(items.isEmpty)panel(const Text('No matching events. Try changing your search or filters.')),
       ...items.map((e)=>Padding(padding:const EdgeInsets.only(bottom:12),child:InkWell(onTap:()=>details(e),borderRadius:BorderRadius.circular(20),child:panel(Row(children:[Container(width:68,height:72,decoration:BoxDecoration(color:coreColor(e.core),borderRadius:BorderRadius.circular(16)),child:Icon(coreIcon(e.core),size:30,color:e.core=='Entrepreneurship'?EdmColors.white:EdmColors.ink)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[EdmPill(e.core,coreColor(e.core)),const SizedBox(height:6),Text(e.name,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),Text('${dateLabel(e.start)} · ${timeLabel(context,e.start)}',style:const TextStyle(color:EdmColors.muted,fontSize:12))])),IconButton(tooltip:'Bookmark',onPressed:()=>widget.onBookmark!=null?widget.onBookmark!(context,e):widget.store.toggleBookmark(e.id),icon:Icon(widget.store.bookmarks.contains(e.id)?Icons.bookmark:Icons.bookmark_border,color:EdmColors.green))])))))
@@ -412,7 +416,8 @@ class EdmDetailsPage extends StatelessWidget {
 }
 
 class EdmOrganizerPage extends StatefulWidget {
-  const EdmOrganizerPage({super.key,required this.store,this.orgaId='demo-organiser',this.organiser='Student Council'});
+  const EdmOrganizerPage({super.key,required this.store,this.orgaId='demo-organiser',this.organiser='Student Council',this.liveProfile=false});
+  final bool liveProfile;
   final EdmDemoStore store; final String orgaId,organiser;
   @override
   State<EdmOrganizerPage> createState() => _OrganizerState();
@@ -593,7 +598,13 @@ class _OrganizerState extends State<EdmOrganizerPage> {
               ? NavigationDestinationLabelBehavior.onlyShowSelected
               : NavigationDestinationLabelBehavior.alwaysShow,
           selectedIndex: tab, indicatorColor: EdmColors.tint, backgroundColor: Colors.white,
-          onDestinationSelected: (v) => setState(() { tab = v; filter = 'All'; }),
+          onDestinationSelected: (v) {
+            if (v == 3 && widget.liveProfile) {
+              go(context, const OrganiserProfilePage());
+              return;
+            }
+            setState(() { tab = v; filter = 'All'; });
+          },
           destinations: const [
             NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
             NavigationDestination(icon: Icon(Icons.event_outlined), label: 'My Events'),
