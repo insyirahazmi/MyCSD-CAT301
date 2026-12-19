@@ -170,10 +170,95 @@ class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
       FilledButton(onPressed:(){setState((){level=l;activity=a;mode=m;registration=r;day=d;});Navigator.pop(ctx);},child:const Text('Apply filters'))
     ])))));
   }
+  int tab = 0;
+  DateTime? calendarDay;
+
+  Widget eventList({required bool saved}) {
+    final home = widget;
+    return AnimatedBuilder(
+      animation: home.store,
+      builder: (context, _) {
+        final now = DateTime.now();
+        final events = home.store.events.where((event) {
+          if (event.status != published || !event.end.isAfter(now)) {
+            return false;
+          }
+          if (saved) return home.store.bookmarks.contains(event.id);
+          return calendarDay == null || DateUtils.isSameDay(calendarDay, event.start);
+        }).toList()..sort((a, b) => a.start.compareTo(b.start));
+
+        return SafeArea(
+          child: ListView(
+            primary: false,
+            key: PageStorageKey(saved ? 'saved' : 'calendar'),
+            padding: const EdgeInsets.all(20),
+            children: [
+              Text(saved ? 'Saved events' : 'Event calendar',
+                  style: Theme.of(context).textTheme.headlineSmall),
+              const SizedBox(height: 12),
+              if (!saved) ...[
+                Wrap(spacing: 8, children: [
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    label: Text(calendarDay == null ? 'Choose date' : dateLabel(calendarDay!)),
+                    onPressed: () async {
+                      final selected = await showDatePicker(
+                        context: context,
+                        initialDate: calendarDay ?? now,
+                        firstDate: DateTime(2000),
+                        lastDate: DateTime(2100, 12, 31),
+                      );
+                      if (mounted && selected != null) {
+                        setState(() => calendarDay = selected);
+                      }
+                    },
+                  ),
+                  if (calendarDay != null)
+                    TextButton(
+                      onPressed: () => setState(() => calendarDay = null),
+                      child: const Text('Show all'),
+                    ),
+                ]),
+                const SizedBox(height: 12),
+              ],
+              if (events.isEmpty)
+                Text(saved
+                    ? 'Tap the bookmark on Home to save an upcoming event.'
+                    : 'No upcoming events for this selection.'),
+              for (final event in events)
+                Card(
+                  elevation: 0,
+                  color: Colors.white,
+                  child: ListTile(
+                    leading: Icon(saved ? Icons.bookmark : Icons.event,
+                        color: EdmColors.green),
+                    title: Text(event.name),
+                    subtitle: Text('${dateLabel(event.start)} · '
+                        '${timeLabel(context, event.start)}\n${event.venue}'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => EdmDetailsPage(
+                          store: home.store,
+                          event: event,
+                          onRegister: home.onRegister,
+                          onBookmark: home.onBookmark,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:widget.store,builder:(context,_) {
     final items=widget.store.events.where(matches).toList()..sort((a,b)=>a.start.compareTo(b.start));
     final recommended=items.where((e)=>widget.recommendedIds.contains(e.id)).toList();
-    return Scaffold(body:SafeArea(child:ListView(padding:const EdgeInsets.all(20),children:[
+    final discover = SafeArea(child:ListView(primary:false,padding:const EdgeInsets.all(20),children:[
       const Text('Welcome back',style:TextStyle(color:EdmColors.muted)),Text('Hi, ${widget.studentName}',style:const TextStyle(fontSize:28,fontWeight:FontWeight.w800)),const SizedBox(height:20),
       Row(children:[Expanded(child:TextField(onChanged:(s)=>setState(()=>query=s),decoration:const InputDecoration(hintText:'Search events, clubs, venues',prefixIcon:Icon(Icons.search)))),const SizedBox(width:10),FilledButton(onPressed:filters,style:FilledButton.styleFrom(minimumSize:const Size(54,54),padding:const EdgeInsets.all(15)),child:const Icon(Icons.tune))]),
       const SizedBox(height:14),SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:['All',...edmCores].map((s)=>Padding(padding:const EdgeInsets.only(right:8),child:ChoiceChip(label:Text(s),selected:core==s,selectedColor:EdmColors.green,backgroundColor:s=='All'?EdmColors.tint:coreColor(s),labelStyle:TextStyle(color:core==s||s=='Entrepreneurship'?EdmColors.white:EdmColors.ink,fontWeight:FontWeight.w700),showCheckmark:false,onSelected:(_)=>setState(()=>core=s)))).toList())),
@@ -182,7 +267,100 @@ class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
       heading('Upcoming events'),const SizedBox(height:12),
       if(items.isEmpty)panel(const Text('No matching events. Try changing your search or filters.')),
       ...items.map((e)=>Padding(padding:const EdgeInsets.only(bottom:12),child:InkWell(onTap:()=>details(e),borderRadius:BorderRadius.circular(20),child:panel(Row(children:[Container(width:68,height:72,decoration:BoxDecoration(color:coreColor(e.core),borderRadius:BorderRadius.circular(16)),child:Icon(coreIcon(e.core),size:30,color:e.core=='Entrepreneurship'?EdmColors.white:EdmColors.ink)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[EdmPill(e.core,coreColor(e.core)),const SizedBox(height:6),Text(e.name,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),Text('${dateLabel(e.start)} · ${timeLabel(context,e.start)}',style:const TextStyle(color:EdmColors.muted,fontSize:12))])),IconButton(tooltip:'Bookmark',onPressed:()=>widget.onBookmark!=null?widget.onBookmark!(context,e):widget.store.toggleBookmark(e.id),icon:Icon(widget.store.bookmarks.contains(e.id)?Icons.bookmark:Icons.bookmark_border,color:EdmColors.green))])))))
-    ])));
+    ]));
+ 
+    final saved = widget.store.events.where((e) =>
+        e.status == published && e.end.isAfter(DateTime.now()) &&
+        widget.store.bookmarks.contains(e.id)).toList()
+      ..sort((a, b) => a.start.compareTo(b.start));
+
+    // Planning only. Connect the team's merit tracker when available.
+    final planner = SafeArea(
+      child: ListView(
+        primary: false,
+        padding: const EdgeInsets.all(20),
+        children: [
+          heading('MyCSD planner'),
+          const SizedBox(height: 8),
+          const Text('Saved upcoming events by core. These counts do not represent earned points.'),
+          const SizedBox(height: 16),
+          for (final name in edmCores)
+            ExpansionTile(
+              leading: Icon(coreIcon(name), color: EdmColors.green),
+              title: Text(name),
+              subtitle: Text('Saved events: ${saved.where((e) => e.core == name).length}'),
+              children: [
+                if (!saved.any((e) => e.core == name))
+                  const ListTile(title: Text('No events saved for this core.')),
+                for (final e in saved.where((e) => e.core == name))
+                  ListTile(
+                    title: Text(e.name),
+                    subtitle: Text(dateLabel(e.start)),
+                    onTap: () => details(e),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+    return Scaffold(
+      body: IndexedStack(
+        index: tab,
+        children: [
+          discover,
+          eventList(saved: true),
+          eventList(saved: false),
+          planner,
+        ],
+      ),
+      bottomNavigationBar: DecoratedBox(
+        decoration: const BoxDecoration(
+          border: Border(top: BorderSide(color: Color(0xFFCBD3CC))),
+        ),
+        child: NavigationBar(
+          selectedIndex: tab,
+          onDestinationSelected: (value) {
+            FocusScope.of(context).unfocus();
+            if (value == 4) {
+              go(context, const StudentProfilePage());
+              return;
+            }
+            setState(() => tab = value);
+          },
+          backgroundColor: Colors.white,
+          indicatorColor: const Color(0xFFE3EFE8),
+          elevation: 0,
+          height: 72,
+          destinations: [
+            const NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home, color: EdmColors.green),
+              label: 'Home',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.bookmark_border),
+              selectedIcon: Icon(Icons.bookmark, color: EdmColors.green),
+              label: 'Saved',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.calendar_today_outlined),
+              selectedIcon: Icon(Icons.calendar_today, color: EdmColors.green),
+              label: 'Calendar',
+            ),
+              const NavigationDestination(
+                icon: Icon(Icons.emoji_events_outlined),
+                selectedIcon: Icon(Icons.emoji_events, color: EdmColors.green),
+                label: 'MyCSD',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.person_outline),
+                selectedIcon: Icon(Icons.person, color: EdmColors.green),
+                label: 'Profile',
+              ),
+          ],
+        ),
+      ),
+    );
   });
 }
 Widget dropdown(String label,String value,List<String> items,ValueChanged<String> change)=>DropdownButtonFormField<String>(value:value,isExpanded:true,decoration:InputDecoration(labelText:label),items:items.map((s)=>DropdownMenuItem(value:s,child:Text(s,overflow:TextOverflow.ellipsis))).toList(),onChanged:(s){if(s!=null)change(s);});
