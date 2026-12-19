@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/app_theme.dart';
@@ -141,22 +140,16 @@ class _LoginPageState extends State<LoginPage> {
 
         passwordController.clear();
 
-        // Keep the session open until the organiser leaves My events.
-        final store = EdmDemoStore();
-        try {
-          await Navigator.push<void>(
-            context,
-            MaterialPageRoute<void>(
-              builder: (context) => EdmOrganizerPage(
-                store: store,
-                orgaId: organiser['orga_id'].toString(),
-                organiser: organiser['orga_name'].toString(),
-              ),
+        // Open Module 1 organiser dashboard.
+        await Navigator.push<void>(
+          context,
+          MaterialPageRoute<void>(
+            builder: (context) => OrganiserHomePage(
+              orgaId: user.id,
+              orgaName: organiser['orga_name'].toString(),
             ),
-          );
-        } finally {
-          store.dispose();
-        }
+          ),
+        );
       }
     }
 
@@ -676,7 +669,47 @@ class _StudentHomePageState
         store: store,
         studentName: widget.studentName,
         recommendedIds: const [],
+        liveRecommendations: true,
       ),
+    );
+  }
+}
+
+// ============================================
+// ORGANISER HOMEPAGE
+// ============================================
+
+class OrganiserHomePage extends StatefulWidget {
+  final String orgaId;
+  final String orgaName;
+
+  const OrganiserHomePage({
+    super.key,
+    required this.orgaId,
+    required this.orgaName,
+  });
+
+  @override
+  State<OrganiserHomePage> createState() => _OrganiserHomePageState();
+}
+
+class _OrganiserHomePageState extends State<OrganiserHomePage> {
+  // Temporary event store from Module 1.
+  final store = EdmDemoStore();
+
+  @override
+  void dispose() {
+    store.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return EdmOrganizerPage(
+      store: store,
+      orgaId: widget.orgaId,
+      organiser: widget.orgaName,
+      liveProfile: true,
     );
   }
 }
