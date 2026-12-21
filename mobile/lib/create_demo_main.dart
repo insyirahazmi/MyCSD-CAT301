@@ -22,6 +22,8 @@ import 'package:flutter/material.dart';
 import 'src/theme/app_theme.dart';
 import 'src/screens/event_registration/registration_create.dart';
 import 'src/screens/edm/edm_ui.dart';
+import 'src/screens/event_registration/registration_form.dart';
+import 'src/screens/event_registration/registration_participants.dart';
 
 void main() {
     final eventStore = EdmDemoStore();
@@ -59,9 +61,72 @@ void main() {
         MaterialApp(
             debugShowCheckedModeBanner: false,
             theme: AppTheme.lightTheme,
-            home: RegistrationCreatePage(
-                event: selectedEvent,
-            ),
+            home: Builder(
+              builder: (context) {
+                  return Scaffold(
+                      appBar: AppBar(
+                          title: const Text('Registration Demo'),
+                      ),
+                      body: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                  Text(selectedEvent.name),
+
+                                  const SizedBox(height: 24),
+
+                                  FilledButton(
+                                      onPressed: () {
+                                          Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                  builder: (context) =>
+                                                      RegistrationCreatePage(
+                                                          event: selectedEvent,
+                                                      ),
+                                              ),
+                                          );
+                                      },
+                                      child: const Text('Organiser Form Builder'),
+                                  ),
+
+                                  const SizedBox(height: 16),
+
+                                  FilledButton(
+                                      onPressed: () {
+                                          Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                  builder: (context) =>
+                                                      RegistrationFormPage(
+                                                          event: selectedEvent,
+                                                      ),
+                                              ),
+                                          );
+                                      },
+                                      child: const Text('Test Student Registration'),
+                                  ),
+
+                                  const SizedBox(height:16),
+                                  FilledButton(
+                                    onPressed: (){
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => RegistrationParticipantsPage(event: selectedEvent,),
+                                        ),
+                                      );
+                                    }, child: const Text ('Manage Participants'),
+                                  )
+                             
+                              ],
+
+                          ),
+                      ),
+                  );
+              },
+          ),
         ),
     );
 }

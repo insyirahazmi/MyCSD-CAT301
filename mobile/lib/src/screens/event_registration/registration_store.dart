@@ -24,3 +24,55 @@ class RegistrationDraftStore {
         return _forms[eventId];
     }
 }
+
+enum EventRegistrationStatus {
+    pendingPayment,
+    confirmed,
+    rejected,
+}
+
+class StudentEventRegistration {
+    final String eventId;
+    final Map<String, String> studentInformation;
+    final List<RegistrationQuestion> questions;
+    final Map<int, Object> answers;
+    final Uint8List? receiptBytes;
+    final DateTime submittedAt;
+
+    EventRegistrationStatus status;
+
+    StudentEventRegistration({
+        required this.eventId,
+        required this.studentInformation,
+        required this.questions,
+        required this.answers,
+        required this.submittedAt,
+        required this.status,
+        this.receiptBytes,
+    });
+}
+
+class RegistrationSubmissionStore {
+    static final List<StudentEventRegistration> _registrations = [];
+
+    static bool submit(StudentEventRegistration registration) {
+        final alreadyRegistered = _registrations.any((existing) =>
+            existing.eventId == registration.eventId &&
+            existing.studentInformation['Matric Number']?.toUpperCase() ==
+                registration.studentInformation['Matric Number']?.toUpperCase()
+        );
+
+        if (alreadyRegistered) {
+            return false;
+        }
+
+        _registrations.add(registration);
+        return true;
+    }
+
+    static List<StudentEventRegistration> getByEvent(String eventId) {
+        return _registrations
+            .where((registration) => registration.eventId == eventId)
+            .toList();
+    }
+}
