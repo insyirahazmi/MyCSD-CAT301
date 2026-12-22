@@ -3,6 +3,7 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:intl/intl.dart';
 import '../notification/notification_page.dart';
 import 'conflict_detector.dart';
+import '../notification/push_notification_service.dart';
 
 import '../../theme/app_theme.dart';
 import 'calendar_event.dart';
@@ -59,9 +60,9 @@ class _CalendarPageState extends State<CalendarPage> {
         return;
       }
 
-      // Retrieve actual bookmarked events.
-      final events = await _calendarService
-          .getBookmarkedCalendarEvents();
+// Retrieve actual registered and bookmarked events.
+final events = await _calendarService
+    .getCalendarEvents();
 
       if (!mounted) return;
 
@@ -139,6 +140,48 @@ List<CalendarEvent> _getEventsForDay(DateTime day) {
           ),
         ),
         actions: [
+
+          IconButton(
+  icon: const Icon(Icons.notifications_active_outlined),
+  tooltip: 'Enable push notifications',
+  onPressed: () async {
+    try {
+      final token =
+          await PushNotificationService().initialize();
+
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            token != null
+                ? 'Push notifications enabled!'
+                : 'Notification permission not granted or token unavailable.',
+          ),
+        ),
+      );
+    } catch (error) {
+      debugPrint('Push notification error: $error');
+
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Unable to enable push notifications.',
+          ),
+        ),
+      );
+    }
+  },
+),
+          
+          IconButton(
+  icon: const Icon(Icons.refresh),
+  tooltip: 'Refresh calendar',
+  onPressed: _isLoading ? null : _loadCalendarEvents,
+),
+
           IconButton(
             icon: const Icon(Icons.notifications_outlined),
             onPressed: () {
