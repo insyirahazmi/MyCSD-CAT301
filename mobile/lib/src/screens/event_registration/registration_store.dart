@@ -39,6 +39,9 @@ class StudentEventRegistration {
     final Uint8List? receiptBytes;
     final DateTime submittedAt;
 
+    DateTime? verifiedAt;
+    String? rejectReason;
+
     EventRegistrationStatus status;
 
     StudentEventRegistration({
@@ -47,8 +50,10 @@ class StudentEventRegistration {
         required this.questions,
         required this.answers,
         required this.submittedAt,
+        this.verifiedAt,
         required this.status,
         this.receiptBytes,
+        this.rejectReason,
     });
 }
 
@@ -74,5 +79,13 @@ class RegistrationSubmissionStore {
         return _registrations
             .where((registration) => registration.eventId == eventId)
             .toList();
+    }
+
+    static List<StudentEventRegistration> getByStudent(String matricNumber) {
+      return _registrations.where((registration){
+        return registration.studentInformation['Matric Number']
+          ?.trim()
+          .toUpperCase() == matricNumber.trim().toUpperCase();
+      }).toList();
     }
 }

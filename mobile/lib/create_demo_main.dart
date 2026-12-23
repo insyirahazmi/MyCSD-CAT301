@@ -24,6 +24,7 @@ import 'src/screens/event_registration/registration_create.dart';
 import 'src/screens/edm/edm_ui.dart';
 import 'src/screens/event_registration/registration_form.dart';
 import 'src/screens/event_registration/registration_participants.dart';
+import 'src/screens/event_registration/registration_status.dart';
 
 void main() {
     final eventStore = EdmDemoStore();
@@ -118,7 +119,22 @@ void main() {
                                         ),
                                       );
                                     }, child: const Text ('Manage Participants'),
-                                  )
+                                  ),
+
+                                  const SizedBox(height: 12),
+
+                                  OutlinedButton.icon(
+                                    onPressed: (){
+                                      Navigator.push(
+                                        context,
+                                        MaterialPageRoute(
+                                          builder: (context) => RegistrationStatusPage(matricNumber: '23304353', event: selectedEvent,),
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.assignment_outlined),
+                                    label: const Text('My Registrations'),
+                                  ),
                              
                               ],
 
