@@ -166,7 +166,7 @@ class _OnboardingSurveyPageState
   Future<void> loadSavedPreferences() async {
     final saved = await supabase
         .from('user_preferences')
-        .select('survey_id, budget, day, mode, times')
+        .select('survey_id, budget, day, mode')
         .eq('user_id', accountId!)
         .maybeSingle();
 
@@ -236,7 +236,6 @@ class _OnboardingSurveyPageState
       selectedDay = saved['day'].toString();
       selectedMode = saved['mode'].toString();
       selectedBudget = budgetLabel;
-      savedTimes = saved['times']?.toString();
 
       if (oldCount != availableCount) {
         editNotice = 'Some previously saved options are no longer available. '
