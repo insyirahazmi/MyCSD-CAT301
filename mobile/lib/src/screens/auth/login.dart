@@ -23,13 +23,22 @@ class _LoginPageState extends State<LoginPage> {
   bool isStudent = true;
   bool hidePassword = true;
   bool isLoading = false;
+  bool hasAttemptedLogin = false;
 
   // Display messages
-  void showMessage(String message) {
+  Future<void> showMessage(
+    String message, {
+    String title = 'Something went wrong',
+    AuthFeedbackType type = AuthFeedbackType.error,
+    String buttonText = 'OK',
+  }) async {
     if (!mounted) return;
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+    await showAuthFeedback(
+      context,
+      title: title,
+      message: message,
+      type: type,
+      buttonText: buttonText,
     );
   }
 
@@ -39,7 +48,18 @@ class _LoginPageState extends State<LoginPage> {
 
   Future<void> login() async {
     if (isLoading) return;
-    if (!formKey.currentState!.validate()) return;
+    setState(() {
+      hasAttemptedLogin = true;
+    });
+
+    if (!formKey.currentState!.validate()) {
+      await showMessage(
+        'Please enter a valid email address and your password.',
+        title: 'Check your details',
+        type: AuthFeedbackType.warning,
+      );
+      return;
+    }
 
     final selectedStudent = isStudent;
 
@@ -78,7 +98,10 @@ class _LoginPageState extends State<LoginPage> {
         if (!mounted) return;
 
         if (student == null) {
-          showMessage('Student account not found.');
+          await showMessage(
+            'This account does not have a student profile. Please check the selected account type.',
+            title: 'Student account required',
+          );
           return;
         }
 
@@ -96,8 +119,10 @@ class _LoginPageState extends State<LoginPage> {
 
           // Do not enter homepage if survey is incomplete
           if (completed != true) {
-            showMessage(
-              'Please complete your onboarding survey.',
+            await showMessage(
+              'Please complete your onboarding survey before entering the homepage.',
+              title: 'Survey incomplete',
+              type: AuthFeedbackType.warning,
             );
             return;
           }
@@ -107,7 +132,22 @@ class _LoginPageState extends State<LoginPage> {
         final studentName =
             student['full_name'].toString();
 
+        setState(() {
+          hasAttemptedLogin = false;
+        });
+
+        final currentEmail = emailController.text;
+        formKey.currentState?.reset();
+        emailController.text = currentEmail;
         passwordController.clear();
+
+        await showMessage(
+          'Welcome back, $studentName!',
+          title: 'Login successful',
+          type: AuthFeedbackType.success,
+          buttonText: 'Continue',
+        );
+        if (!mounted) return;
 
         // Open Module 1 student homepage
         await Navigator.push<void>(
@@ -126,21 +166,44 @@ class _LoginPageState extends State<LoginPage> {
 
       else {
         final organiser = await supabase
-            .from('organiser')
-            .select('orga_id, orga_name')
-            .eq('orga_id', user.id)
+            .rpc('get_my_organiser_login_profile')
             .maybeSingle();
 
         if (!mounted) return;
 
         if (organiser == null) {
-          showMessage('Organiser account not found.');
+          await showMessage(
+            'This account does not have an organiser profile. Please check the selected account type.',
+            title: 'Organiser account required',
+          );
           return;
         }
 
         passwordController.clear();
 
+        final orgaName = organiser['orga_name'].toString();
+        final verificationStatus =
+            organiser['verification_status']?.toString().trim().toLowerCase();
+
+        if (verificationStatus == 'pending') {
+          await showMessage(
+            'Welcome, $orgaName. Your organiser account is awaiting administrator verification.',
+            title: 'Pending verification',
+            type: AuthFeedbackType.warning,
+            buttonText: 'Continue',
+          );
+        } else {
+          await showMessage(
+            'Welcome back, $orgaName!',
+            title: 'Login successful',
+            type: AuthFeedbackType.success,
+            buttonText: 'Continue',
+          );
+        }
+        if (!mounted) return;
+
         // Open Module 1 organiser dashboard.
+        // The existing dashboard/database controls remain responsible for access.
         await Navigator.push<void>(
           context,
           MaterialPageRoute<void>(
@@ -158,12 +221,24 @@ class _LoginPageState extends State<LoginPage> {
     // ======================================
 
     on AuthException catch (e) {
-      showMessage(e.message);
+      if (e.message.toLowerCase().contains('email not confirmed')) {
+        await showMessage(
+          'Please confirm your email before signing in.',
+          title: 'Email verification required',
+          type: AuthFeedbackType.warning,
+        );
+      } else {
+        await showMessage(
+          'Unable to sign in. Check your email and password and try again.',
+          title: 'Login unsuccessful',
+        );
+      }
     } catch (e) {
       debugPrint('Login error: $e');
 
-      showMessage(
-        'Login failed. Please try again.',
+      await showMessage(
+        'Login failed. Please check your connection and try again.',
+        title: 'Login unsuccessful',
       );
     } finally {
       // Sign out after leaving either dashboard or stopping login early.
@@ -173,8 +248,9 @@ class _LoginPageState extends State<LoginPage> {
         } catch (e) {
           debugPrint('Sign-out error: $e');
 
-          showMessage(
+          await showMessage(
             'Unable to sign out. Please try again.',
+            title: 'Sign-out unsuccessful',
           );
         }
       }
@@ -317,18 +393,17 @@ class _LoginPageState extends State<LoginPage> {
 
     return Expanded(
       child: GestureDetector(
-        onTap: () {
+        onTap: isLoading ? null : () {
           if (isStudent != student) {
             setState(() {
-            isStudent = student;
-            emailController.clear();
-            passwordController.clear();
-            hidePassword = true;
-          });
-
-    formKey.currentState?.reset();
-  }
-},
+              isStudent = student;
+              emailController.clear();
+              passwordController.clear();
+              hidePassword = true;
+            });
+            formKey.currentState?.reset();
+          }
+        },
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           padding: const EdgeInsets.symmetric(
@@ -405,15 +480,28 @@ class _LoginPageState extends State<LoginPage> {
               controller: emailController,
               enabled: !isLoading,
               keyboardType: TextInputType.emailAddress,
+              autovalidateMode: hasAttemptedLogin
+                ? AutovalidateMode.onUserInteraction
+                : AutovalidateMode.disabled,
               decoration: InputDecoration(
                 hintText: isStudent
-                    ? 'matric@student.usm.my'
+                    ? 'username@student.usm.my'
                     : 'Enter organisation email',
               ),
               validator: (value) {
-                if (value == null ||
-                    !value.trim().contains('@')) {
+                final email = value?.trim().toLowerCase() ?? '';
+
+                if (email.isEmpty) {
+                  return 'Enter your email address';
+                }
+
+                if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                    .hasMatch(email)) {
                   return 'Enter a valid email address';
+                }
+
+                if (isStudent && !email.endsWith('@student.usm.my')) {
+                  return 'Please use your USM student email';
                 }
 
                 return null;
@@ -436,6 +524,9 @@ class _LoginPageState extends State<LoginPage> {
               controller: passwordController,
               enabled: !isLoading,
               obscureText: hidePassword,
+              autovalidateMode: hasAttemptedLogin
+                ? AutovalidateMode.onUserInteraction
+                : AutovalidateMode.disabled,
               decoration: InputDecoration(
                 hintText: 'Enter your password',
                 suffixIcon: IconButton(
