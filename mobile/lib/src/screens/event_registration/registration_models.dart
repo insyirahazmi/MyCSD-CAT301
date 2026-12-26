@@ -1,6 +1,8 @@
 enum QuestionType { //enum is for defining a fixed set of possible values
     text,
     singleChoice,
+    multipleChoice,
+    
 }
 
 class RegistrationQuestion{
