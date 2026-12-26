@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/app_theme.dart';
+import 'signup.dart' show AuthFeedbackType, showAuthFeedback;
 
 class OnboardingSurveyPage extends StatefulWidget {
   const OnboardingSurveyPage({
@@ -34,7 +35,6 @@ class _OnboardingSurveyPageState
   bool isSaving = false;
   String? loadError;
   String? editNotice;
-  String? savedTimes;
   late final String? accountId;
 
   // Options retrieved from Supabase
@@ -166,7 +166,7 @@ class _OnboardingSurveyPageState
   Future<void> loadSavedPreferences() async {
     final saved = await supabase
         .from('user_preferences')
-        .select('survey_id, budget, day, mode, times')
+        .select('survey_id, budget, day, mode')
         .eq('user_id', accountId!)
         .maybeSingle();
 
@@ -236,7 +236,6 @@ class _OnboardingSurveyPageState
       selectedDay = saved['day'].toString();
       selectedMode = saved['mode'].toString();
       selectedBudget = budgetLabel;
-      savedTimes = saved['times']?.toString();
 
       if (oldCount != availableCount) {
         editNotice = 'Some previously saved options are no longer available. '
@@ -300,8 +299,23 @@ class _OnboardingSurveyPageState
           'p_level_ids': selectedLevels.toList(),
           'p_core_ids': selectedCores.toList(),
           'p_time_ids': selectedTimes.toList(),
-          'p_times': savedTimes,
         },
+      );
+
+      if (!mounted) return;
+
+      // Only show success after Supabase has saved the preferences.
+      await showAuthFeedback(
+        context,
+        title: widget.isEditing
+            ? 'Preferences updated'
+            : 'Survey completed',
+        message: widget.isEditing
+            ? 'Your event preferences have been updated successfully.'
+            : 'Your preferences have been saved successfully. '
+                'We will recommend events based on your interests.',
+        type: AuthFeedbackType.success,
+        buttonText: widget.isEditing ? 'Done' : 'Continue',
       );
 
       if (!mounted) return;
