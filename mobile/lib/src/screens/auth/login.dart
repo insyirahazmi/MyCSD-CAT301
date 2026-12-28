@@ -500,9 +500,9 @@ class _LoginPageState extends State<LoginPage> {
                   return 'Enter a valid email address';
                 }
 
-                if (isStudent && !email.endsWith('@student.usm.my')) {
-                  return 'Please use your USM student email';
-                }
+                //if (isStudent && !email.endsWith('@student.usm.my')) {
+                //  return 'Please use your USM student email';
+                //}
 
                 return null;
               },
