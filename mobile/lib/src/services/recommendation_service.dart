@@ -8,7 +8,7 @@ class RecommendationService {
   // Local FastAPI address for Flutter Web on this laptop.
   static const baseUrl = String.fromEnvironment(
     'RECOMMENDATION_API_URL',
-    defaultValue: 'http://127.0.0.1:8001',
+    defaultValue: 'https://mycsd-cat304.onrender.com',
   );
 
   Future<List<Map<String, dynamic>>> getRecommendations() async {
@@ -25,7 +25,7 @@ class RecommendationService {
         'Authorization': 'Bearer ${session.accessToken}',
         'Accept': 'application/json',
       },
-    ).timeout(const Duration(seconds: 30));
+    ).timeout(const Duration(seconds: 120));
 
     if (response.statusCode != 200) {
       throw Exception(
