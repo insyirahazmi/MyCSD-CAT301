@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/app_theme.dart';
+import 'email_verification.dart';
 
 // Shared pop-up design used by both signup.dart and login.dart.
 enum AuthFeedbackType { success, warning, error }
@@ -289,32 +290,69 @@ class _SignupPageState extends State<SignupPage> {
         data: data,
       );
 
+      bool emailVerified = false;
+
       if (response.session == null) {
-        // A neutral message also works if email confirmation is enabled later.
+        // Email confirmation is enabled: wait for OTP verification.
+        // Do not enter onboarding or open a profile without a session.
+        if (!mounted) return;
+
+        final verified = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute<bool>(
+            builder: (_) => EmailVerificationPage(
+              email: email,
+              codeAlreadySent: true,
+            ),
+          ),
+        );
+
+        if (!mounted) return;
+
+        if (verified != true) {
+          await showMessage(
+            'If your account was created, you can finish email verification '
+            'when you try to sign in.',
+            title: 'Email verification pending',
+            type: AuthFeedbackType.warning,
+            buttonText: 'Back to login',
+          );
+
+          if (mounted) Navigator.pop(context);
+          return;
+        }
+
+        emailVerified = true;
+      } else {
+        // Compatibility with the existing test configuration while
+        // Confirm email is OFF. Do not claim OTP verification here.
+        await supabase.auth.signOut(scope: SignOutScope.local);
+      }
+
+      if (!mounted) return;
+
+      if (registeringStudent) {
         await showMessage(
-          'If registration is available, check your email to confirm your account.',
-          title: 'Check your email',
-          type: AuthFeedbackType.warning,
+          emailVerified
+              ? 'Your email has been verified. Please sign in to complete '
+                  'your event preference survey.'
+              : 'Your student account has been created. '
+                  'Please sign in to continue.',
+          title: 'Registration successful',
+          type: AuthFeedbackType.success,
+          buttonText: 'Continue',
         );
       } else {
-        // Return to the login screen using the existing sign-out flow.
-        await supabase.auth.signOut();
-
-        if (registeringStudent) {
-          await showMessage(
-            'Your student account has been created. Please sign in to continue.',
-            title: 'Registration successful',
-            type: AuthFeedbackType.success,
-            buttonText: 'Continue',
-          );
-        } else {
-          await showMessage(
-            'Your organiser account has been created and is awaiting administrator verification.',
-            title: 'Pending verification',
-            type: AuthFeedbackType.warning,
-            buttonText: 'Continue',
-          );
-        }
+        await showMessage(
+          emailVerified
+              ? 'Your email has been verified. Your organiser account '
+                  'is awaiting administrator verification.'
+              : 'Your organiser account has been created and is '
+                  'awaiting administrator verification.',
+          title: 'Pending verification',
+          type: AuthFeedbackType.warning,
+          buttonText: 'Continue',
+        );
       }
 
       if (mounted) Navigator.pop(context);
@@ -840,19 +878,22 @@ class _SignupPageState extends State<SignupPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: 480,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  buildHeader(),
-                  buildSignupForm(),
-                ],
+    return PopScope(
+      canPop: !isLoading,
+      child: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: 480,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    buildHeader(),
+                    buildSignupForm(),
+                  ],
+                ),
               ),
             ),
           ),

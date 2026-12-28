@@ -3,6 +3,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/app_theme.dart';
 import 'signup.dart';
 import 'forgot_password.dart';
+import 'email_verification.dart';
 import 'onboarding_survey.dart';
 import '../edm/edm_ui.dart';
 
@@ -62,6 +63,7 @@ class _LoginPageState extends State<LoginPage> {
     }
 
     final selectedStudent = isStudent;
+    final enteredEmail = emailController.text.trim().toLowerCase();
 
     setState(() {
       isLoading = true;
@@ -72,7 +74,7 @@ class _LoginPageState extends State<LoginPage> {
     try {
       // Authenticate email and password
       final response = await supabase.auth.signInWithPassword(
-        email: emailController.text.trim(),
+        email: enteredEmail,
         password: passwordController.text,
       );
 
@@ -221,12 +223,44 @@ class _LoginPageState extends State<LoginPage> {
     // ======================================
 
     on AuthException catch (e) {
-      if (e.message.toLowerCase().contains('email not confirmed')) {
-        await showMessage(
-          'Please confirm your email before signing in.',
-          title: 'Email verification required',
-          type: AuthFeedbackType.warning,
+      if (!signedIn &&
+          (e.code == 'email_not_confirmed' ||
+              e.message.toLowerCase().contains('email not confirmed'))) {
+        if (!mounted) return;
+
+        // Resume a previously interrupted registration. The page allows
+        // entry of an existing code or requesting a new one.
+        final verified = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute<bool>(
+            builder: (_) => EmailVerificationPage(
+              email: enteredEmail,
+              codeAlreadySent: false,
+            ),
+          ),
         );
+
+        if (!mounted) return;
+
+        if (verified == true) {
+          setState(() => hasAttemptedLogin = false);
+          formKey.currentState?.reset();
+          emailController.text = enteredEmail;
+          passwordController.clear();
+
+          await showMessage(
+            'Your email has been verified. Please sign in to continue.',
+            title: 'Email verified',
+            type: AuthFeedbackType.success,
+            buttonText: 'Sign in',
+          );
+        } else {
+          await showMessage(
+            'Please verify your email before signing in.',
+            title: 'Email verification required',
+            type: AuthFeedbackType.warning,
+          );
+        }
       } else {
         await showMessage(
           'Unable to sign in. Check your email and password and try again.',

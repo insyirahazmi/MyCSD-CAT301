@@ -2,6 +2,7 @@ import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:mobile/src/services/recommendation_service.dart';
+import 'package:mobile/src/services/recommendation_refresh.dart';
 
 // Live recommendations for the signed-in student.
 class RecommendationSection extends StatefulWidget {
@@ -24,12 +25,29 @@ class _RecommendationSectionState extends State<RecommendationSection> {
   void initState() {
     super.initState();
     recommendations = service.getRecommendations();
+
+    RecommendationRefresh.instance.addListener(onPreferencesSaved);
+  }
+
+  void onPreferencesSaved() {
+    if (!mounted) return;
+
+    debugPrint('Preferences saved: refreshing recommendations');
+    reload();
   }
 
   void reload() {
+    if (!mounted) return;
+
     setState(() {
       recommendations = service.getRecommendations();
     });
+  }
+
+  @override
+  void dispose() {
+    RecommendationRefresh.instance.removeListener(onPreferencesSaved);
+    super.dispose();
   }
 
   String field(Map<String, dynamic> event, String key) {
