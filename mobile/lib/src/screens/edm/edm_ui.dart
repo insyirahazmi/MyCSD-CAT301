@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile/src/screens/profile/student_profile.dart';
+import 'package:mobile/src/screens/profile/organiser_profile.dart';
+import 'package:mobile/src/screens/recommendation/recommendation_section.dart';
 
 // Colours from the group's original design.
 class EdmColors {
@@ -384,7 +386,10 @@ class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
         Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:resetSearch,
           icon:const Icon(Icons.close,size:17),label:const Text('Clear search and filters'))),
       const SizedBox(height:18),
-      if(widget.liveRecommendations && widget.recommendationSection!=null)...[widget.recommendationSection!,const SizedBox(height:24)]
+      if(widget.liveRecommendations)...[
+        widget.recommendationSection ?? const RecommendationSection(),
+        const SizedBox(height:24),
+      ]
       else if(recommended.isNotEmpty)...[
         heading('Recommended for you'),const SizedBox(height:12),
         _studentEventCard(recommended.first),const SizedBox(height:12),
@@ -792,8 +797,13 @@ class _OrganizerState extends State<EdmOrganizerPage> {
           selectedIndex: tab, indicatorColor: EdmColors.tint, backgroundColor: Colors.white,
           elevation: 0, height: 72,
           onDestinationSelected: (v) {
-            if (v == 3 && widget.liveProfile && widget.organiserProfileBuilder!=null) {
-              Navigator.of(context).push(MaterialPageRoute<void>(builder:widget.organiserProfileBuilder!));
+            if (v == 3 && widget.liveProfile) {
+              final builder = widget.organiserProfileBuilder;
+              if (builder != null) {
+                Navigator.of(context).push(MaterialPageRoute<void>(builder:builder));
+              } else {
+                go(context, const OrganiserProfilePage());
+              }
               return;
             }
             setState(() { tab = v; filter = 'All'; });
