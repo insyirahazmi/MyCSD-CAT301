@@ -1,6 +1,7 @@
 
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class PushNotificationService {
   final FirebaseMessaging _messaging =
@@ -53,8 +54,29 @@ class PushNotificationService {
             : 'Unable to retrieve FCM token.',
       );
 
-      debugPrint('FCM TOKEN: $token');
-      return token;
+if (token != null) {
+  final supabase = Supabase.instance.client;
+  final user = supabase.auth.currentUser;
+
+  if (user == null) {
+    debugPrint('No student logged in.');
+    return null;
+  }
+
+  await supabase.from('device_token').upsert(
+    {
+      'user_id': user.id,
+      'fcm_token': token,
+      'platform': 'web',
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    },
+    onConflict: 'fcm_token',
+  );
+
+  debugPrint('FCM token saved to Supabase successfully!');
+}
+
+return token;
       
     } catch (error, stackTrace) {
       debugPrint('Push notification error: $error');

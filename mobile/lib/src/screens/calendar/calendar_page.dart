@@ -133,6 +133,7 @@ List<CalendarEvent> _getEventsForDay(DateTime day) {
 
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text(
           'My Calendar',
           style: TextStyle(
