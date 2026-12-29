@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/app_theme.dart';
+import '../../services/recommendation_refresh.dart';
 import 'edit_student_profile.dart';
 import '../auth/onboarding_survey.dart';
 import '../auth/change_password.dart';
@@ -68,6 +69,8 @@ class _StudentProfilePageState extends State<StudentProfilePage> {
     );
 
     if (saved == true && mounted) {
+      RecommendationRefresh.instance.preferencesSaved();
+
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Preferences updated successfully.')),
       );

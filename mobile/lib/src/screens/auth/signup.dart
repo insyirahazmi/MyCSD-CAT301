@@ -2,6 +2,60 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../theme/app_theme.dart';
+import 'email_verification.dart';
+
+// Shared pop-up design used by both signup.dart and login.dart.
+enum AuthFeedbackType { success, warning, error }
+
+Future<void> showAuthFeedback(
+  BuildContext context, {
+  required String title,
+  required String message,
+  AuthFeedbackType type = AuthFeedbackType.error,
+  String buttonText = 'OK',
+}) async {
+  final Color color = switch (type) {
+    AuthFeedbackType.success => AppColors.green,
+    AuthFeedbackType.warning => Colors.orange.shade800,
+    AuthFeedbackType.error => Colors.red.shade700,
+  };
+  final IconData icon = switch (type) {
+    AuthFeedbackType.success => Icons.check_circle_outline_rounded,
+    AuthFeedbackType.warning => Icons.info_outline_rounded,
+    AuthFeedbackType.error => Icons.error_outline_rounded,
+  };
+
+  await showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogContext) => AlertDialog(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+      ),
+      icon: Container(
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          shape: BoxShape.circle,
+        ),
+        padding: const EdgeInsets.all(14),
+        child: Icon(icon, color: color, size: 36),
+      ),
+      title: Text(
+        title,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontWeight: FontWeight.w800),
+      ),
+      content: Text(message, textAlign: TextAlign.center),
+      actionsAlignment: MainAxisAlignment.center,
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: Text(buttonText),
+        ),
+      ],
+    ),
+  );
+}
 
 class SignupPage extends StatefulWidget {
   final bool isStudent;
@@ -18,6 +72,7 @@ class SignupPage extends StatefulWidget {
 class _SignupPageState extends State<SignupPage> {
   final supabase = Supabase.instance.client;
   final formKey = GlobalKey<FormState>();
+  final confirmPasswordFieldKey = GlobalKey<FormFieldState<String>>();
 
   final nameController = TextEditingController();
   final matricController = TextEditingController();
@@ -75,18 +130,138 @@ class _SignupPageState extends State<SignupPage> {
     passwordController.dispose();
     confirmPasswordController.dispose();
     super.dispose();
-}
+  }
 
-  void showMessage(String message) {
+  // Evaluate the same requirements for the indicator and form validator.
+  Map<String, bool> passwordRequirements(String password) {
+    return {
+      'At least 12 characters': password.length >= 12,
+      'Uppercase and lowercase letters':
+          RegExp(r'[A-Z]').hasMatch(password) &&
+          RegExp(r'[a-z]').hasMatch(password),
+      'At least one number': RegExp(r'[0-9]').hasMatch(password),
+      'At least one special character':
+          RegExp(r"""[!@#$%^&*()_+\-=\[\]{};'\\:"|<>?,./`~]""")
+              .hasMatch(password),
+    };
+  }
+
+  String? validatePassword(String? value) {
+    if (value == null || value.isEmpty) {
+      return 'Enter your password';
+    }
+    if (!passwordRequirements(value).values.every((passed) => passed)) {
+      return 'Please meet all password requirements';
+    }
+    return null;
+  }
+
+  Widget buildPasswordStrength() {
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: passwordController,
+      builder: (context, value, child) {
+        final requirements = passwordRequirements(value.text);
+        final score = requirements.values.where((passed) => passed).length;
+        final Color strengthColor = score == 4
+            ? AppColors.green
+            : score >= 3
+                ? Colors.orange.shade800
+                : Colors.red.shade700;
+
+        final String strength = value.text.isEmpty
+            ? 'Password requirements'
+            : score == 4
+                ? 'Meets password requirements'
+                : score >= 3
+                    ? 'Moderate password'
+                    : 'Weak password';
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LinearProgressIndicator(
+              value: score / 4,
+              color: strengthColor,
+              backgroundColor: AppColors.greenTint,
+              borderRadius: BorderRadius.circular(8),
+              minHeight: 6,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              strength,
+              style: TextStyle(
+                color: value.text.isEmpty
+                    ? AppColors.muted
+                    : strengthColor,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+            const SizedBox(height: 10),
+            ...requirements.entries.map(
+              (item) => Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      item.value
+                          ? Icons.check_circle
+                          : Icons.radio_button_unchecked,
+                      size: 16,
+                      color: item.value
+                          ? AppColors.green
+                          : AppColors.muted,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        item.key,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: item.value
+                              ? AppColors.green
+                              : AppColors.muted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> showMessage(
+    String message, {
+    String title = 'Something went wrong',
+    AuthFeedbackType type = AuthFeedbackType.error,
+    String buttonText = 'OK',
+  }) async {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+    await showAuthFeedback(
+      context,
+      title: title,
+      message: message,
+      type: type,
+      buttonText: buttonText,
     );
   }
 
   // Create Auth account. The database trigger creates its profile.
   Future<void> signup() async {
-    if (isLoading || !formKey.currentState!.validate()) return;
+    if (isLoading) return;
+    if (!formKey.currentState!.validate()) {
+      await showMessage(
+        'Please correct the highlighted fields before creating your account.',
+        title: 'Check your details',
+        type: AuthFeedbackType.warning,
+      );
+      return;
+    }
 
     final registeringStudent = isStudent;
     final email = emailController.text.trim().toLowerCase();
@@ -115,22 +290,82 @@ class _SignupPageState extends State<SignupPage> {
         data: data,
       );
 
+      bool emailVerified = false;
+
       if (response.session == null) {
-        // Email confirmation can also hide whether an account exists.
-        showMessage('If registration is available, check your email to confirm your account.');
+        // Email confirmation is enabled: wait for OTP verification.
+        // Do not enter onboarding or open a profile without a session.
+        if (!mounted) return;
+
+        final verified = await Navigator.push<bool>(
+          context,
+          MaterialPageRoute<bool>(
+            builder: (_) => EmailVerificationPage(
+              email: email,
+              codeAlreadySent: true,
+            ),
+          ),
+        );
+
+        if (!mounted) return;
+
+        if (verified != true) {
+          await showMessage(
+            'If your account was created, you can finish email verification '
+            'when you try to sign in.',
+            title: 'Email verification pending',
+            type: AuthFeedbackType.warning,
+            buttonText: 'Back to login',
+          );
+
+          if (mounted) Navigator.pop(context);
+          return;
+        }
+
+        emailVerified = true;
       } else {
-        // Login is still in test mode: return to the login screen.
-        await supabase.auth.signOut();
-        showMessage(registeringStudent
-            ? 'Student account created. Please sign in.'
-            : 'Organiser account created. Awaiting administrator verification.');
+        // Compatibility with the existing test configuration while
+        // Confirm email is OFF. Do not claim OTP verification here.
+        await supabase.auth.signOut(scope: SignOutScope.local);
+      }
+
+      if (!mounted) return;
+
+      if (registeringStudent) {
+        await showMessage(
+          emailVerified
+              ? 'Your email has been verified. Please sign in to complete '
+                  'your event preference survey.'
+              : 'Your student account has been created. '
+                  'Please sign in to continue.',
+          title: 'Registration successful',
+          type: AuthFeedbackType.success,
+          buttonText: 'Continue',
+        );
+      } else {
+        await showMessage(
+          emailVerified
+              ? 'Your email has been verified. Your organiser account '
+                  'is awaiting administrator verification.'
+              : 'Your organiser account has been created and is '
+                  'awaiting administrator verification.',
+          title: 'Pending verification',
+          type: AuthFeedbackType.warning,
+          buttonText: 'Continue',
+        );
       }
 
       if (mounted) Navigator.pop(context);
-    } on AuthException catch (e) {
-      showMessage(e.message);
-    } catch (e) {
-      showMessage('Registration could not be completed. Please try signing in or check with your administrator.');
+    } on AuthException catch (_) {
+      await showMessage(
+        'We could not create your account. Check your details or try signing in if you already have an account.',
+        title: 'Registration unsuccessful',
+      );
+    } catch (_) {
+      await showMessage(
+        'Registration could not be completed. Please try again or contact your administrator.',
+        title: 'Registration unsuccessful',
+      );
     } finally {
       if (mounted) setState(() => isLoading = false);
     }
@@ -301,6 +536,9 @@ class _SignupPageState extends State<SignupPage> {
     bool obscureText = false,
     Widget? suffixIcon,
     List<TextInputFormatter>? inputFormatters,
+    Key? fieldKey,
+    ValueChanged<String>? onChanged,
+    AutovalidateMode autovalidateMode = AutovalidateMode.disabled,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -315,7 +553,10 @@ class _SignupPageState extends State<SignupPage> {
         const SizedBox(height: 8),
 
         TextFormField(
+          key: fieldKey,
           controller: controller,
+          onChanged: onChanged,
+          autovalidateMode: autovalidateMode,
           enabled: !isLoading,
           keyboardType: keyboardType,
           obscureText: obscureText,
@@ -460,16 +701,26 @@ class _SignupPageState extends State<SignupPage> {
                   ? 'Student email'
                   : 'Organiser email',
               hint: isStudent
-                  ? 'matric@student.usm.my'
+                  ? 'Enter student email'
                   : 'Enter organisation email',
               controller: emailController,
               keyboardType: TextInputType.emailAddress,
               validator: (value) {
-                if (value == null ||
-                    !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-                        .hasMatch(value.trim())) {
+                final email = value?.trim().toLowerCase() ?? '';
+
+                if (email.isEmpty) {
+                  return 'Enter your email address';
+                }
+
+                if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                    .hasMatch(email)) {
                   return 'Enter a valid email address';
                 }
+
+                if (isStudent && !email.endsWith('@student.usm.my')) {
+                  return 'Please use your USM student email';
+                }
+
                 return null;
               },
             ),
@@ -477,9 +728,15 @@ class _SignupPageState extends State<SignupPage> {
             // Password
             buildField(
               label: 'Password',
-              hint: 'At least 8 characters',
+              hint: 'Create a strong password',
               controller: passwordController,
               obscureText: hidePassword,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              onChanged: (_) {
+                if (confirmPasswordController.text.isNotEmpty) {
+                  confirmPasswordFieldKey.currentState?.validate();
+                }
+              },
               suffixIcon: IconButton(
                 icon: Icon(
                   hidePassword
@@ -493,13 +750,10 @@ class _SignupPageState extends State<SignupPage> {
                   });
                 },
               ),
-              validator: (value) {
-                if (value == null || value.length < 8) {
-                  return 'Password must have at least 8 characters';
-                }
-                return null;
-              },
+              validator: validatePassword,
             ),
+
+            buildPasswordStrength(),
 
             // Confirm password
             buildField(
@@ -507,6 +761,8 @@ class _SignupPageState extends State<SignupPage> {
               hint: 'Re-enter your password',
               controller: confirmPasswordController,
               obscureText: hideConfirmPassword,
+              fieldKey: confirmPasswordFieldKey,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
               suffixIcon: IconButton(
                 icon: Icon(
                   hideConfirmPassword
@@ -531,6 +787,43 @@ class _SignupPageState extends State<SignupPage> {
                 }
 
                 return null;
+              },
+            ),
+
+            // Update the green confirmation as either password changes.
+            AnimatedBuilder(
+              animation: Listenable.merge([
+                passwordController,
+                confirmPasswordController,
+              ]),
+              builder: (context, child) {
+                final password = passwordController.text;
+                final confirmation = confirmPasswordController.text;
+                if (confirmation.isEmpty || password != confirmation) {
+                  return const SizedBox.shrink();
+                }
+
+                return const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.check_circle,
+                        color: AppColors.green,
+                        size: 16,
+                      ),
+                      SizedBox(width: 8),
+                      Text(
+                        'Passwords match',
+                        style: TextStyle(
+                          color: AppColors.green,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
               },
             ),
 
@@ -585,19 +878,22 @@ class _SignupPageState extends State<SignupPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: 480,
-            ),
-            child: SingleChildScrollView(
-              child: Column(
-                children: [
-                  buildHeader(),
-                  buildSignupForm(),
-                ],
+    return PopScope(
+      canPop: !isLoading,
+      child: Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(
+                maxWidth: 480,
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    buildHeader(),
+                    buildSignupForm(),
+                  ],
+                ),
               ),
             ),
           ),

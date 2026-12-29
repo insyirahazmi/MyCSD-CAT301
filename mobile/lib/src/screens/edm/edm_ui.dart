@@ -130,7 +130,7 @@ class EdmDemoStore extends ChangeNotifier {
       description: 'A campus activity to develop practical skills and connect with other students.',
       core: core, activity: core == 'Sports' ? 'Competition' : 'Workshop', level: 'University',
       mode: 'Physical', venue: venue, start: at(day,9), end: at(day,13),
-      deadline: at(day-1,18), approvalCode: 'DEMO-$id', status: status, quota: quota, confirmedCount: count);
+      deadline: at(day-1,18), approvalCode: 'SAMPLE-$id', status: status, quota: quota, confirmedCount: count);
     events.addAll([
       sample('E001','Campus Leadership Workshop','Leadership','Dewan Utama',0,60,42),
       sample('E002','Beach Clean-Up Day','Volunteerism','USM Main Campus',2,null,18),
@@ -175,9 +175,73 @@ Widget poster(EdmEvent e, {double height = 180}) => Container(height: height,wid
       errorBuilder: (_,__,___) => const Center(child: Text('Poster unavailable')))
   : Center(child: Column(mainAxisSize: MainAxisSize.min,children: [Icon(coreIcon(e.core),size: 40),const SizedBox(height: 8),const Text('Event poster')])));
 
+
+// A comfortable reading width on desktop, with normal scrolling on phones.
+Widget _edmPage(List<Widget> children, {Key? key, double width=1080}) =>
+  Align(alignment: Alignment.topCenter,
+    child: ConstrainedBox(constraints: BoxConstraints(maxWidth: width),
+      child: ListView(key:key, primary:false,
+        padding:const EdgeInsets.fromLTRB(20,20,20,28),children:children)));
+
+Widget _edmMeta(IconData icon, String value) => Row(
+  crossAxisAlignment:CrossAxisAlignment.start,
+  children:[
+    Icon(icon,size:17,color:EdmColors.muted),
+    const SizedBox(width:7),
+    Expanded(child:Text(value,style:const TextStyle(color:EdmColors.muted,fontSize:13))),
+  ],
+);
+
+Color _statusColor(String status) {
+  if(status==published || status=='Registration open') return EdmColors.tint;
+  if(status==pending || status=='Not yet open') return EdmColors.yellow;
+  if(status==rejected || status==cancelled || status=='Full') return EdmColors.pink;
+  return const Color(0xFFE8EAE8);
+}
+
+Widget _emptyState(IconData icon,String title,String message,{Widget? action}) =>
+  panel(Column(children:[
+    Container(width:58,height:58,decoration:BoxDecoration(
+      color:EdmColors.tint,borderRadius:BorderRadius.circular(18)),
+      child:Icon(icon,color:EdmColors.green,size:28)),
+    const SizedBox(height:12),
+    Text(title,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800),
+      textAlign:TextAlign.center),
+    const SizedBox(height:6),
+    Text(message,style:const TextStyle(color:EdmColors.muted),textAlign:TextAlign.center),
+    if(action!=null)...[const SizedBox(height:14),action],
+  ]));
+
+Widget _sectionHeader(IconData icon,String title,{String? description}) =>
+  Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Container(width:40,height:40,decoration:BoxDecoration(
+      color:EdmColors.tint,borderRadius:BorderRadius.circular(12)),
+      child:Icon(icon,color:EdmColors.green,size:22)),
+    const SizedBox(width:12),
+    Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      heading(title),
+      if(description!=null)...[const SizedBox(height:2),
+        Text(description,style:const TextStyle(color:EdmColors.muted,fontSize:13))],
+    ])),
+  ]);
+
+Widget _eventThumbnail(EdmEvent e) => ClipRRect(
+  borderRadius:BorderRadius.circular(15),
+  child: SizedBox(width:62,height:72,child:
+    e.poster!=null?Image.memory(e.poster!,fit:BoxFit.cover,
+      errorBuilder:(_,__,___)=>_eventIcon(e)):
+    e.posterUrl!=null && e.posterUrl!.isNotEmpty?Image.network(e.posterUrl!,fit:BoxFit.cover,
+      errorBuilder:(_,__,___)=>_eventIcon(e)):_eventIcon(e)),
+);
+
+Widget _eventIcon(EdmEvent e) => ColoredBox(color:coreColor(e.core),
+  child:Icon(coreIcon(e.core),size:28,
+    color: e.core=='Entrepreneurship'?EdmColors.white:EdmColors.ink));
+
 class EdmDiscoverPage extends StatefulWidget {
-  const EdmDiscoverPage({super.key,required this.store,this.studentName='Aisha',this.recommendedIds=const [],this.onRegister,this.onBookmark,this.liveRecommendations=false});
+  const EdmDiscoverPage({super.key,required this.store,this.studentName='Aisha',this.recommendedIds=const [],this.onRegister,this.onBookmark,this.liveRecommendations=false,this.recommendationSection});
   final bool liveRecommendations;
+  final Widget? recommendationSection;
   final EdmDemoStore store; final String studentName; final List<String> recommendedIds;
   final EdmEventAction? onRegister, onBookmark;
   @override State<EdmDiscoverPage> createState()=>_EdmDiscoverPageState();
@@ -185,6 +249,10 @@ class EdmDiscoverPage extends StatefulWidget {
 class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
   String query='',core='All',level='All',activity='All',mode='All',registration='All';
   DateTime? day;
+  final searchController = TextEditingController();
+  @override void dispose(){searchController.dispose();super.dispose();}
+  bool get hasFilters => level!='All'||activity!='All'||mode!='All'||registration!='All'||day!=null;
+  void resetSearch(){searchController.clear();setState((){query='';core='All';level='All';activity='All';mode='All';registration='All';day=null;});}
   bool matches(EdmEvent e) => e.status==published && e.end.isAfter(DateTime.now()) &&
     (core=='All'||e.core==core) && (level=='All'||e.level==level) && (activity=='All'||e.activity==activity) &&
     (mode=='All'||e.mode==mode) && (registration=='All'||e.registrationStatus==registration) &&
@@ -206,103 +274,135 @@ class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
   int tab = 0;
   DateTime? calendarDay;
 
-  Widget eventList({required bool saved}) {
-    final home = widget;
-    return AnimatedBuilder(
-      animation: home.store,
-      builder: (context, _) {
-        final now = DateTime.now();
-        final events = home.store.events.where((event) {
-          if (event.status != published || !event.end.isAfter(now)) {
-            return false;
-          }
-          if (saved) return home.store.bookmarks.contains(event.id);
-          return calendarDay == null || DateUtils.isSameDay(calendarDay, event.start);
-        }).toList()..sort((a, b) => a.start.compareTo(b.start));
 
-        return SafeArea(
-          child: ListView(
-            primary: false,
-            key: PageStorageKey(saved ? 'saved' : 'calendar'),
-            padding: const EdgeInsets.all(20),
-            children: [
-              Text(saved ? 'Saved events' : 'Event calendar',
-                  style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 12),
-              if (!saved) ...[
-                Wrap(spacing: 8, children: [
-                  OutlinedButton.icon(
-                    icon: const Icon(Icons.calendar_today_outlined),
-                    label: Text(calendarDay == null ? 'Choose date' : dateLabel(calendarDay!)),
-                    onPressed: () async {
-                      final selected = await showDatePicker(
-                        context: context,
-                        initialDate: calendarDay ?? now,
-                        firstDate: DateTime(2000),
-                        lastDate: DateTime(2100, 12, 31),
-                      );
-                      if (mounted && selected != null) {
-                        setState(() => calendarDay = selected);
-                      }
-                    },
-                  ),
-                  if (calendarDay != null)
-                    TextButton(
-                      onPressed: () => setState(() => calendarDay = null),
-                      child: const Text('Show all'),
-                    ),
+  Widget _studentEventCard(EdmEvent e) {
+    final saved=widget.store.bookmarks.contains(e.id);
+    final available=e.registrationStatus;
+    return Padding(padding:const EdgeInsets.only(bottom:12),
+      child:Material(color:EdmColors.white,clipBehavior:Clip.antiAlias,
+        shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),
+          side:const BorderSide(color:EdmColors.border)),
+        child:InkWell(borderRadius:BorderRadius.circular(18),onTap:()=>details(e),
+          child:Padding(padding:const EdgeInsets.all(14),child:Row(
+            crossAxisAlignment:CrossAxisAlignment.start,children:[
+              _eventThumbnail(e),const SizedBox(width:12),
+              Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+                Wrap(spacing:6,runSpacing:5,children:[
+                  EdmPill(e.core,coreColor(e.core)),
+                  EdmPill(available,_statusColor(available)),
                 ]),
-                const SizedBox(height: 12),
-              ],
-              if (events.isEmpty)
-                Text(saved
-                    ? 'Tap the bookmark on Home to save an upcoming event.'
-                    : 'No upcoming events for this selection.'),
-              for (final event in events)
-                Card(
-                  elevation: 0,
-                  color: Colors.white,
-                  child: ListTile(
-                    leading: Icon(saved ? Icons.bookmark : Icons.event,
-                        color: EdmColors.green),
-                    title: Text(event.name),
-                    subtitle: Text('${dateLabel(event.start)} · '
-                        '${timeLabel(context, event.start)}\n${event.venue}'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => EdmDetailsPage(
-                          store: home.store,
-                          event: event,
-                          onRegister: home.onRegister,
-                          onBookmark: home.onBookmark,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
-    );
+                const SizedBox(height:8),
+                Text(e.name,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
+                const SizedBox(height:6),
+                _edmMeta(Icons.calendar_today_outlined,
+                  '${dateLabel(e.start)} · ${timeLabel(context,e.start)}'),
+                const SizedBox(height:4),
+                _edmMeta(Icons.location_on_outlined,e.venue),
+                const SizedBox(height:6),
+                Text(e.fee==0?'Free':'RM ${e.fee.toStringAsFixed(2)}',
+                  style:const TextStyle(color:EdmColors.green,fontWeight:FontWeight.w700)),
+              ])),
+              IconButton(tooltip:saved?'Remove bookmark':'Save event',
+                onPressed:()=>widget.onBookmark!=null?widget.onBookmark!(context,e):widget.store.toggleBookmark(e.id),
+                icon:Icon(saved?Icons.bookmark:Icons.bookmark_border,color:EdmColors.green)),
+            ])))));
+  }
+
+  Widget eventList({required bool saved}) {
+    final now=DateTime.now();
+    final events=widget.store.events.where((event) {
+      if(event.status!=published||!event.end.isAfter(now)) return false;
+      if(saved) return widget.store.bookmarks.contains(event.id);
+      return calendarDay==null||DateUtils.isSameDay(calendarDay,event.start);
+    }).toList()..sort((a,b)=>a.start.compareTo(b.start));
+    return SafeArea(child:_edmPage([
+      _sectionHeader(saved?Icons.bookmark_border:Icons.calendar_month_outlined,
+        saved?'Saved events':'Event calendar',
+        description:saved?'Keep track of events you are interested in.':'Explore upcoming event dates.'),
+      const SizedBox(height:18),
+      if(!saved)...[
+        Wrap(spacing:8,runSpacing:6,children:[
+          OutlinedButton.icon(icon:const Icon(Icons.calendar_today_outlined),
+            label:Text(calendarDay==null?'Choose date':dateLabel(calendarDay!)),
+            onPressed:()async{
+              final selected=await showDatePicker(context:context,
+                initialDate:calendarDay??now,firstDate:DateTime(2000),lastDate:DateTime(2100,12,31));
+              if(mounted&&selected!=null) setState(()=>calendarDay=selected);
+            }),
+          if(calendarDay!=null) TextButton(onPressed:()=>setState(()=>calendarDay=null),child:const Text('Show all')),
+        ]),const SizedBox(height:14),
+      ],
+      if(events.isEmpty)
+        _emptyState(saved?Icons.bookmark_border:Icons.event_busy,
+          saved?'No saved events':'No events for this date',
+          saved?'Save an event from Home to find it here.':'Choose another date or view all upcoming events.',
+          action: saved?OutlinedButton(onPressed:()=>setState(()=>tab=0),child:const Text('Explore events')):null),
+      for(final e in events) _studentEventCard(e),
+    ],key:PageStorageKey(saved?'saved':'calendar')));
   }
 
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:widget.store,builder:(context,_) {
     final items=widget.store.events.where(matches).toList()..sort((a,b)=>a.start.compareTo(b.start));
     final recommended=items.where((e)=>widget.recommendedIds.contains(e.id)).toList();
-    final discover = SafeArea(child:ListView(primary:false,padding:const EdgeInsets.all(20),children:[
-      const Text('Welcome back',style:TextStyle(color:EdmColors.muted)),Text('Hi, ${widget.studentName}',style:const TextStyle(fontSize:28,fontWeight:FontWeight.w800)),const SizedBox(height:20),
-      Row(children:[Expanded(child:TextField(onChanged:(s)=>setState(()=>query=s),decoration:const InputDecoration(hintText:'Search events, clubs, venues',prefixIcon:Icon(Icons.search)))),const SizedBox(width:10),FilledButton(onPressed:filters,style:FilledButton.styleFrom(minimumSize:const Size(54,54),padding:const EdgeInsets.all(15)),child:const Icon(Icons.tune))]),
-      const SizedBox(height:14),SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:['All',...edmCores].map((s)=>Padding(padding:const EdgeInsets.only(right:8),child:ChoiceChip(label:Text(s),selected:core==s,selectedColor:EdmColors.green,backgroundColor:s=='All'?EdmColors.tint:coreColor(s),labelStyle:TextStyle(color:core==s||s=='Entrepreneurship'?EdmColors.white:EdmColors.ink,fontWeight:FontWeight.w700),showCheckmark:false,onSelected:(_)=>setState(()=>core=s)))).toList())),
-      const SizedBox(height:24),
-      if(widget.liveRecommendations)...[const RecommendationSection(),const SizedBox(height:24)]
-      else if(recommended.isNotEmpty)...[heading('✧  Recommended for you'),const SizedBox(height:12),InkWell(onTap:()=>details(recommended.first),borderRadius:BorderRadius.circular(22),child:panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[EdmPill(recommended.first.core,EdmColors.white),const SizedBox(height:10),heading(recommended.first.name),const SizedBox(height:8),Text('${dateLabel(recommended.first.start)} · ${timeLabel(context,recommended.first.start)}'),Text('${recommended.first.venue} · ${recommended.first.organiser}'),const SizedBox(height:12),if(recommended.first.quota!=null)...[Text('${recommended.first.confirmedCount} / ${recommended.first.quota} seats'),LinearProgressIndicator(value:(recommended.first.confirmedCount/recommended.first.quota!).clamp(0.0,1.0).toDouble())],const Align(alignment:Alignment.centerRight,child:Icon(Icons.arrow_circle_right,size:36,color:EdmColors.green))]),color:EdmColors.yellow,border:false)),const SizedBox(height:24)],
-      heading('Upcoming events'),const SizedBox(height:12),
-      if(items.isEmpty)panel(const Text('No matching events. Try changing your search or filters.')),
-      ...items.map((e)=>Padding(padding:const EdgeInsets.only(bottom:12),child:InkWell(onTap:()=>details(e),borderRadius:BorderRadius.circular(20),child:panel(Row(children:[Container(width:68,height:72,decoration:BoxDecoration(color:coreColor(e.core),borderRadius:BorderRadius.circular(16)),child:Icon(coreIcon(e.core),size:30,color:e.core=='Entrepreneurship'?EdmColors.white:EdmColors.ink)),const SizedBox(width:12),Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[EdmPill(e.core,coreColor(e.core)),const SizedBox(height:6),Text(e.name,style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),Text('${dateLabel(e.start)} · ${timeLabel(context,e.start)}',style:const TextStyle(color:EdmColors.muted,fontSize:12))])),IconButton(tooltip:'Bookmark',onPressed:()=>widget.onBookmark!=null?widget.onBookmark!(context,e):widget.store.toggleBookmark(e.id),icon:Icon(widget.store.bookmarks.contains(e.id)?Icons.bookmark:Icons.bookmark_border,color:EdmColors.green))])))))
-    ]));
- 
+    final discover = SafeArea(child:_edmPage([
+      Container(
+        padding:const EdgeInsets.all(20),
+        decoration:BoxDecoration(color:EdmColors.green,borderRadius:BorderRadius.circular(24)),
+        child:Row(children:[
+          Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+            const Text('Welcome back',style:TextStyle(color:EdmColors.tint)),
+            const SizedBox(height:5),
+            Text('Hi, ${widget.studentName}',style:const TextStyle(color:Colors.white,fontSize:25,fontWeight:FontWeight.w800)),
+            const SizedBox(height:5),
+            const Text('Find your next campus event.',style:TextStyle(color:EdmColors.white,fontSize:14)),
+          ])),
+          const SizedBox(width:12),
+          Container(width:50,height:50,decoration:BoxDecoration(
+            color:EdmColors.yellow,borderRadius:BorderRadius.circular(16)),
+            child:const Icon(Icons.event_available_outlined,color:EdmColors.ink,size:27)),
+        ]),
+      ),
+      const SizedBox(height:20),
+      Row(children:[
+        Expanded(child:TextField(controller:searchController,onChanged:(v)=>setState(()=>query=v),
+          decoration:InputDecoration(hintText:'Search events, clubs, venues',prefixIcon:const Icon(Icons.search),
+            suffixIcon:query.isEmpty?null:IconButton(tooltip:'Clear search',
+              onPressed:(){searchController.clear();setState(()=>query='');},icon:const Icon(Icons.close))))),
+        const SizedBox(width:10),
+        Tooltip(message:'Filter events',child:FilledButton(onPressed:filters,
+          style:FilledButton.styleFrom(minimumSize:const Size(54,54),padding:const EdgeInsets.all(15),
+            backgroundColor:hasFilters?EdmColors.ink:EdmColors.green),child:const Icon(Icons.tune))),
+      ]),
+      const SizedBox(height:14),
+      Wrap(spacing:8,runSpacing:5,children:[
+        for(final coreName in ['All',...edmCores])
+          ChoiceChip(label:Text(coreName),selected:core==coreName,
+            selectedColor:EdmColors.green,backgroundColor:EdmColors.white,
+            side:BorderSide(color:core==coreName?EdmColors.green:EdmColors.border),
+            labelStyle:TextStyle(color:core==coreName?Colors.white:EdmColors.ink,fontWeight:FontWeight.w600),
+            showCheckmark:false,onSelected:(_)=>setState(()=>core=coreName)),
+      ]),
+      if(hasFilters || core!='All' || query.trim().isNotEmpty)
+        Align(alignment:Alignment.centerLeft,child:TextButton.icon(onPressed:resetSearch,
+          icon:const Icon(Icons.close,size:17),label:const Text('Clear search and filters'))),
+      const SizedBox(height:18),
+      if(widget.liveRecommendations)...[
+        widget.recommendationSection ?? const RecommendationSection(),
+        const SizedBox(height:24),
+      ]
+      else if(recommended.isNotEmpty)...[
+        heading('Recommended for you'),const SizedBox(height:12),
+        _studentEventCard(recommended.first),const SizedBox(height:12),
+      ],
+      Row(children:[Expanded(child:heading('Upcoming events')),
+        EdmPill('${items.length} ${items.length==1?'event':'events'}',EdmColors.tint)]),
+      const SizedBox(height:12),
+      if(items.isEmpty) _emptyState(Icons.search_off,'No matching events',
+        'Try another search or change your filters.',
+        action:OutlinedButton(onPressed:resetSearch,child:const Text('Reset filters'))),
+      for(final e in items) _studentEventCard(e),
+    ],key:const PageStorageKey('discover')));
+
     final saved = widget.store.events.where((e) =>
         e.status == published && e.end.isAfter(DateTime.now()) &&
         widget.store.bookmarks.contains(e.id)).toList()
@@ -310,13 +410,9 @@ class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
 
     // Planning only. Connect the team's merit tracker when available.
     final planner = SafeArea(
-      child: ListView(
-        primary: false,
-        padding: const EdgeInsets.all(20),
-        children: [
-          heading('MyCSD planner'),
-          const SizedBox(height: 8),
-          const Text('Saved upcoming events by core. These counts do not represent earned points.'),
+      child: _edmPage([
+          _sectionHeader(Icons.workspace_premium_outlined,'MyCSD planner',
+            description:'Review your saved events by core. These are saved-event counts, not earned points.'),
           const SizedBox(height: 16),
           for (final name in edmCores)
             ExpansionTile(
@@ -335,6 +431,7 @@ class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
               ],
             ),
         ],
+        key:const PageStorageKey('planner'),
       ),
     );
     return Scaffold(
@@ -365,6 +462,9 @@ class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
           indicatorColor: const Color(0xFFE3EFE8),
           elevation: 0,
           height: 72,
+          labelBehavior: MediaQuery.sizeOf(context).width < 360
+              ? NavigationDestinationLabelBehavior.onlyShowSelected
+              : NavigationDestinationLabelBehavior.alwaysShow,
           destinations: [
             const NavigationDestination(
               icon: Icon(Icons.home_outlined),
@@ -397,27 +497,94 @@ class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
     );
   });
 }
-Widget dropdown(String label,String value,List<String> items,ValueChanged<String> change)=>DropdownButtonFormField<String>(value:value,isExpanded:true,decoration:InputDecoration(labelText:label),items:items.map((s)=>DropdownMenuItem(value:s,child:Text(s,overflow:TextOverflow.ellipsis))).toList(),onChanged:(s){if(s!=null)change(s);});
+Widget dropdown(String label,String value,List<String> items,ValueChanged<String> change)=>
+  DropdownButtonFormField<String>(
+    key:ValueKey('$label:$value'),
+    value:value,isExpanded:true,decoration:InputDecoration(labelText:label),
+    items:[for(final item in {...items,value})
+      DropdownMenuItem(value:item,child:Text(item,overflow:TextOverflow.ellipsis))],
+    onChanged:(s){if(s!=null)change(s);},
+  );
 
 class EdmDetailsPage extends StatelessWidget {
   const EdmDetailsPage({super.key,required this.store,required this.event,this.onRegister,this.onBookmark});
   final EdmDemoStore store; final EdmEvent event; final EdmEventAction? onRegister,onBookmark;
-  Widget tile(IconData icon,String label,String value,Color color)=>panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[CircleAvatar(backgroundColor:EdmColors.white,radius:15,child:Icon(icon,size:17,color:EdmColors.ink)),const SizedBox(height:8),Text(label),Text(value,style:const TextStyle(fontWeight:FontWeight.w800))]),color:color,border:false);
+  Widget tile(IconData icon,String label,String value,Color color)=>panel(
+    Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Icon(icon,color:EdmColors.green,size:22),const SizedBox(height:8),
+      Text(label,style:const TextStyle(color:EdmColors.muted,fontSize:13)),
+      const SizedBox(height:4),Text(value,style:const TextStyle(fontWeight:FontWeight.w700)),
+    ]),color:color,border:false);
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:store,builder:(context,_) {
-    final e=store.events.firstWhere((x)=>x.id==event.id,orElse:()=>event); final rs=e.registrationStatus;
+    final e=store.events.firstWhere((x)=>x.id==event.id,orElse:()=>event);
+    final rs=e.registrationStatus;
     final canRegister=rs=='Registration open'||rs=='Full';
-    return Scaffold(appBar:AppBar(title:const Text('Event details')),body:ListView(children:[poster(e,height:200),Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-      Wrap(spacing:8,runSpacing:8,children:[EdmPill(e.core,coreColor(e.core)),EdmPill(e.status==published?rs:e.status,EdmColors.tint)]),const SizedBox(height:14),Text(e.name,style:const TextStyle(fontSize:25,fontWeight:FontWeight.w800)),const SizedBox(height:8),Text('Organised by ${e.organiser}',style:const TextStyle(color:EdmColors.muted)),const SizedBox(height:20),
-      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.calendar_today,'Date',dateLabel(e.start),EdmColors.blue)),const SizedBox(width:10),Expanded(child:tile(Icons.access_time,'Time','${timeLabel(context,e.start)} – ${timeLabel(context,e.end)}',EdmColors.pink))]),const SizedBox(height:10),
-      Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:tile(Icons.location_on_outlined,'Venue',e.venue,EdmColors.tint)),const SizedBox(width:10),Expanded(child:tile(Icons.people_outline,'Seats',!e.registrationRequired?'No registration':e.quota==null?'No fixed limit':'${e.confirmedCount} / ${e.quota} taken',EdmColors.yellow))]),const SizedBox(height:12),
-      panel(Row(children:[const Icon(Icons.workspace_premium,color:EdmColors.green),const SizedBox(width:12),Expanded(child:Text('MyCSD category: ${e.core}\nEstimated points depend on confirmed participation.',style:const TextStyle(fontWeight:FontWeight.w600)))]),color:EdmColors.tint,border:false),const SizedBox(height:16),heading('About this event'),const SizedBox(height:6),Text(e.description),const SizedBox(height:16),Text('${e.activity} · ${e.level} · ${e.mode}'),Text(e.fee==0?'Free event':'Fee: RM ${e.fee.toStringAsFixed(2)}'),if(e.registrationRequired&&e.deadline!=null)Text('Register by ${dateLabel(e.deadline!)} · ${timeLabel(context,e.deadline!)}'),
-    ]))]),bottomNavigationBar:SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[OutlinedButton(onPressed:()=>onBookmark!=null?onBookmark!(context,e):store.toggleBookmark(e.id),child:Icon(store.bookmarks.contains(e.id)?Icons.bookmark:Icons.bookmark_border)),const SizedBox(width:10),Expanded(child:FilledButton(onPressed:canRegister?(){if(onRegister!=null){onRegister!(context,e);}else{tell(context,'Registration is handled by Module 2 (not connected in this demo).');}}:null,child:Text(rs=='Full'?'View waiting list':rs=='Registration open'?'Register now':rs))) ]))));
+    final day=DateUtils.isSameDay(e.start,e.end)?dateLabel(e.start):
+      '${dateLabel(e.start)} – ${dateLabel(e.end)}';
+    return Scaffold(
+      appBar:AppBar(title:const Text('Event details')),
+      body:_edmPage([
+        ClipRRect(borderRadius:BorderRadius.circular(22),child:poster(e,height:230)),
+        const SizedBox(height:18),
+        Wrap(spacing:8,runSpacing:6,children:[
+          EdmPill(e.core,coreColor(e.core)),EdmPill(e.status==published?rs:e.status,_statusColor(e.status==published?rs:e.status)),
+          EdmPill(e.fee==0?'Free':'RM ${e.fee.toStringAsFixed(2)}',EdmColors.tint),
+        ]),
+        const SizedBox(height:14),
+        Text(e.name,style:const TextStyle(fontSize:26,fontWeight:FontWeight.w800)),
+        const SizedBox(height:6),_edmMeta(Icons.business_outlined,'Organised by ${e.organiser}'),
+        const SizedBox(height:20),
+        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Expanded(child:tile(Icons.calendar_today_outlined,'Date',day,EdmColors.tint)),
+          const SizedBox(width:10),
+          Expanded(child:tile(Icons.access_time,'Time','${timeLabel(context,e.start)} – ${timeLabel(context,e.end)}',EdmColors.blue)),
+        ]),
+        const SizedBox(height:10),
+        Row(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Expanded(child:tile(Icons.location_on_outlined,'Venue / mode','${e.venue} · ${e.mode}',EdmColors.tint)),
+          const SizedBox(width:10),
+          Expanded(child:tile(Icons.people_outline,'Registration',
+            !e.registrationRequired?'No registration required':e.quota==null?'No participant limit':'${e.confirmedCount} / ${e.quota} places confirmed',
+            EdmColors.yellow)),
+        ]),
+        const SizedBox(height:18),
+        _sectionHeader(Icons.info_outline,'About this event'),
+        const SizedBox(height:10),
+        Text(e.description,style:const TextStyle(height:1.5)),
+        const SizedBox(height:14),
+        Wrap(spacing:8,runSpacing:8,children:[EdmPill(e.activity,EdmColors.tint),EdmPill(e.level,EdmColors.tint)]),
+        const SizedBox(height:18),
+        panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          _sectionHeader(Icons.assignment_outlined,'Registration information'),
+          const SizedBox(height:12),
+          _edmMeta(Icons.payments_outlined,e.fee==0?'Free event':'Fee: RM ${e.fee.toStringAsFixed(2)}'),
+          if(e.registrationRequired&&e.registrationStart!=null)...[
+            const SizedBox(height:8),_edmMeta(Icons.event_available_outlined,
+              'Opens ${dateLabel(e.registrationStart!)} · ${timeLabel(context,e.registrationStart!)}')],
+          if(e.registrationRequired&&e.deadline!=null)...[
+            const SizedBox(height:8),_edmMeta(Icons.schedule,
+              'Register by ${dateLabel(e.deadline!)} · ${timeLabel(context,e.deadline!)}')],
+          if(e.registrationRequired&&e.deadline==null)...[const SizedBox(height:8),const Text('Registration deadline not specified.')],
+        ])),
+      ],width:820),
+      bottomNavigationBar:SafeArea(child:Align(heightFactor:1,alignment:Alignment.center,
+        child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:820),
+          child:Padding(padding:const EdgeInsets.all(16),child:Row(children:[
+            OutlinedButton(onPressed:()=>onBookmark!=null?onBookmark!(context,e):store.toggleBookmark(e.id),
+              child:Icon(store.bookmarks.contains(e.id)?Icons.bookmark:Icons.bookmark_border,semanticLabel:'Bookmark')),
+            const SizedBox(width:10),Expanded(child:FilledButton(
+              onPressed:canRegister?(){if(onRegister!=null){onRegister!(context,e);}
+                else{tell(context,'Registration is currently unavailable.');}}:null,
+              child:Text(rs=='Full'?'View waiting list':rs=='Registration open'?'Register now':rs))),
+          ]))))),
+    );
   });
 }
 
 class EdmOrganizerPage extends StatefulWidget {
-  const EdmOrganizerPage({super.key,required this.store,this.orgaId='demo-organiser',this.organiser='Student Council',this.liveProfile=false});
+  const EdmOrganizerPage({super.key,required this.store,this.orgaId='demo-organiser',this.organiser='Student Council',this.liveProfile=false,this.organiserProfileBuilder});
   final bool liveProfile;
+  final WidgetBuilder? organiserProfileBuilder;
   final EdmDemoStore store; final String orgaId,organiser;
   @override
   State<EdmOrganizerPage> createState() => _OrganizerState();
@@ -434,8 +601,17 @@ class _OrganizerState extends State<EdmOrganizerPage> {
     return Expanded(child: InkWell(
       borderRadius: BorderRadius.circular(20),
       onTap: () => setState(() { tab = 1; filter = status; }),
-      child: panel(Column(children: [heading('$n'), Text(label, textAlign: TextAlign.center)]),
-        color: color, border: false),
+      child: panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Row(children:[
+          Icon(status=='All'?Icons.event_note_outlined:status==pending?Icons.schedule:
+            status==published?Icons.check_circle_outline:Icons.cancel_outlined,
+            size:22,color:EdmColors.ink),
+          const Spacer(),const Icon(Icons.chevron_right,size:18,color:EdmColors.muted),
+        ]),
+        const SizedBox(height:10),
+        Text('$n',style:const TextStyle(fontSize:28,fontWeight:FontWeight.w800,color:EdmColors.ink)),
+        Text(label,style:const TextStyle(color:EdmColors.ink,fontWeight:FontWeight.w600)),
+      ]),color:color,border:false),
     ));
   }
 
@@ -443,11 +619,11 @@ class _OrganizerState extends State<EdmOrganizerPage> {
     final leave = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Log out?'),
-        content: const Text('Events and committees created in this demo will be cleared.'),
+        title: const Text('Logout'),
+        content: const Text('Are you sure you want to log out?'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Stay')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Log out')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Logout')),
         ],
       ),
     );
@@ -463,7 +639,9 @@ class _OrganizerState extends State<EdmOrganizerPage> {
       child: panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(e.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        Text('${dateLabel(e.start)} · ${e.status}'),
+        _edmMeta(Icons.calendar_today_outlined,dateLabel(e.start)),
+        const SizedBox(height:6),
+        Align(alignment:Alignment.centerLeft,child:EdmPill(e.status,_statusColor(e.status))),
         const SizedBox(height: 12),
         if (!e.registrationRequired)
           const Text('Registration is not required.')
@@ -486,26 +664,30 @@ class _OrganizerState extends State<EdmOrganizerPage> {
   }
 
   Widget eventCard(EdmEvent e) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      InkWell(
-        onTap: () => go(context, EdmOrganizerDetails(store: widget.store, event: e)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            EdmPill(e.core, coreColor(e.core)),
-            EdmPill(e.status, e.status == rejected ? EdmColors.pink :
-              e.status == pending ? EdmColors.yellow : EdmColors.tint),
-          ]),
-          const SizedBox(height: 10),
-          Row(children: [Expanded(child: heading(e.name)), const Icon(Icons.chevron_right)]),
-          Text('${dateLabel(e.start)} · ${timeLabel(context, e.start)}'),
-          Text(e.venue),
-          const SizedBox(height: 6),
-          Text('Committee members: ${e.committee.length}', style: const TextStyle(color: EdmColors.green)),
-        ]),
-      ),
-    ])),
-  );
+    padding:const EdgeInsets.only(bottom:12),
+    child:Material(color:EdmColors.white,clipBehavior:Clip.antiAlias,
+      shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(18),
+        side:const BorderSide(color:EdmColors.border)),
+      child:InkWell(borderRadius:BorderRadius.circular(18),
+        onTap:()=>go(context,EdmOrganizerDetails(store:widget.store,event:e)),
+        child:Padding(padding:const EdgeInsets.all(14),child:Row(
+          crossAxisAlignment:CrossAxisAlignment.start,children:[
+            _eventThumbnail(e),const SizedBox(width:12),
+            Expanded(child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+              Wrap(spacing:6,runSpacing:5,children:[
+                EdmPill(e.core,coreColor(e.core)),EdmPill(e.status,_statusColor(e.status)),
+              ]),
+              const SizedBox(height:8),
+              Text(e.name,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w800)),
+              const SizedBox(height:6),
+              _edmMeta(Icons.calendar_today_outlined,'${dateLabel(e.start)} · ${timeLabel(context,e.start)}'),
+              const SizedBox(height:4),_edmMeta(Icons.location_on_outlined,e.venue),
+              const SizedBox(height:6),
+              Text('${e.committee.length} committee member${e.committee.length==1?'':'s'}',
+                style:const TextStyle(color:EdmColors.green,fontWeight:FontWeight.w600)),
+            ])),
+            const Icon(Icons.chevron_right,color:EdmColors.muted),
+          ])))));
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
@@ -519,13 +701,14 @@ class _OrganizerState extends State<EdmOrganizerPage> {
         appBar: AppBar(
           automaticallyImplyLeading: false,
           title: Text(
-            ['Organiser dashboard', 'My events', 'Participants', 'Profile'][tab],
+            ['Organiser dashboard', 'My Events', 'Participants', 'Profile'][tab],
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w800),
           ),
           actions: [
             IconButton(
-              tooltip: 'Log out',
+              tooltip: 'Logout',
               onPressed: logout,
               icon: const Icon(Icons.logout_rounded, color: EdmColors.green),
             ),
@@ -533,12 +716,17 @@ class _OrganizerState extends State<EdmOrganizerPage> {
           ],
         ),
         body: Align(alignment: Alignment.topCenter,
-          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 740),
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 920),
             child: ListView(key: PageStorageKey('organiser-$tab-$filter'),
               padding: const EdgeInsets.all(18), children: [
                 if (tab == 0) ...[
                   panel(Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    const Text('Welcome back', style: TextStyle(color: EdmColors.tint)),
+                    Row(children:[
+                      const Expanded(child:Text('Welcome back',style:TextStyle(color:EdmColors.tint))),
+                      Container(width:44,height:44,decoration:BoxDecoration(
+                        color:EdmColors.yellow,borderRadius:BorderRadius.circular(14)),
+                        child:const Icon(Icons.business_outlined,color:EdmColors.ink)),
+                    ]),
                     const SizedBox(height: 4),
                     Text(widget.organiser, style: const TextStyle(color: Colors.white,
                       fontWeight: FontWeight.bold, fontSize: 22)),
@@ -548,14 +736,17 @@ class _OrganizerState extends State<EdmOrganizerPage> {
                           foregroundColor: EdmColors.ink),
                       onPressed: create, icon: const Icon(Icons.add), label: const Text('Create event')),
                   ]), color: EdmColors.green, border: false),
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 22),
+                  heading('Event overview'),
+                  const SizedBox(height: 12),
                   Row(children: [summary('Total events','All',EdmColors.tint,events),
-                    const SizedBox(width: 10), summary('Pending',pending,EdmColors.yellow,events)]),
+                    const SizedBox(width: 10), summary('Pending verification',pending,EdmColors.yellow,events)]),
                   const SizedBox(height: 10),
                   Row(children: [summary('Published',published,EdmColors.blue,events),
                     const SizedBox(width: 10), summary('Rejected',rejected,EdmColors.pink,events)]),
-                  const SizedBox(height: 16),
-                  heading('Recent events'),
+                  const SizedBox(height:22),
+                  Row(children:[Expanded(child:heading('Recent events')),
+                    TextButton(onPressed:()=>setState((){tab=1;filter='All';}),child:const Text('View all'))]),
                 ] else if (tab == 1) ...[
                   FilledButton.icon(onPressed: create, icon: const Icon(Icons.add),
                     label: const Text('Create event')),
@@ -565,9 +756,11 @@ class _OrganizerState extends State<EdmOrganizerPage> {
                 ] else if (tab == 2) ...[
                   heading('Registration overview'),
                   const SizedBox(height: 8),
-                  const Text('Demo counts only. Participant names, payments and attendance are not connected yet.'),
+                  const Text('Registration summary. Full participant and attendance records are currently unavailable.'),
                   const SizedBox(height: 16),
-                  if (events.isEmpty) panel(const Text('Create an event to see its registration count here.')),
+                  if (events.isEmpty) _emptyState(Icons.groups_outlined,'No registrations to display',
+                    'Create an event to view its registration summary.',
+                    action:OutlinedButton(onPressed:create,child:const Text('Create event'))),
                   for (final e in events) participantCard(e),
                 ] else ...[
                   panel(Column(children: [
@@ -581,35 +774,49 @@ class _OrganizerState extends State<EdmOrganizerPage> {
                   ]), color: EdmColors.tint, border: false),
                   const SizedBox(height: 16),
                   FilledButton.icon(onPressed: logout, icon: const Icon(Icons.logout),
-                      label: const Text('Log out')),
+                      label: const Text('Logout')),
                 ],
                 const SizedBox(height: 12),
                 if (tab < 2) ...[
-                  if (visible.isEmpty) panel(Text(events.isEmpty
-                      ? 'Create your first event to assign committee members.'
-                      : 'No events match this status.')),
+                  if (visible.isEmpty) _emptyState(Icons.event_note_outlined,
+                      events.isEmpty?'No events yet':'No matching events',
+                      events.isEmpty?'Create your first event to get started.':'Try a different event status.',
+                      action:OutlinedButton(onPressed:events.isEmpty?create:()=>setState(()=>filter='All'),
+                        child:Text(events.isEmpty?'Create event':'Show all events'))),
                   for (final e in visible) eventCard(e),
                 ],
-                const Text('Demo mode · Events and committee assignments last for this session only.',
-                    style: TextStyle(color: EdmColors.muted)),
+                if(events.isNotEmpty && tab==1)
+                  const Padding(padding:EdgeInsets.only(top:6),child:Text(
+                    'Event and committee changes are kept for this session only.',
+                    style:TextStyle(color:EdmColors.muted,fontSize:12))),
               ]))),
         bottomNavigationBar: NavigationBar(
           labelBehavior: MediaQuery.sizeOf(context).width < 400
               ? NavigationDestinationLabelBehavior.onlyShowSelected
               : NavigationDestinationLabelBehavior.alwaysShow,
           selectedIndex: tab, indicatorColor: EdmColors.tint, backgroundColor: Colors.white,
+          elevation: 0, height: 72,
           onDestinationSelected: (v) {
             if (v == 3 && widget.liveProfile) {
-              go(context, const OrganiserProfilePage());
+              final builder = widget.organiserProfileBuilder;
+              if (builder != null) {
+                Navigator.of(context).push(MaterialPageRoute<void>(builder:builder));
+              } else {
+                go(context, const OrganiserProfilePage());
+              }
               return;
             }
             setState(() { tab = v; filter = 'All'; });
           },
           destinations: const [
-            NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
-            NavigationDestination(icon: Icon(Icons.event_outlined), label: 'My Events'),
-            NavigationDestination(icon: Icon(Icons.groups_outlined), label: 'Participants'),
-            NavigationDestination(icon: Icon(Icons.person_outline), label: 'Profile'),
+            NavigationDestination(icon: Icon(Icons.home_outlined),
+              selectedIcon:Icon(Icons.home,color:EdmColors.green),label:'Home'),
+            NavigationDestination(icon: Icon(Icons.event_outlined),
+              selectedIcon:Icon(Icons.event,color:EdmColors.green),label:'My Events'),
+            NavigationDestination(icon: Icon(Icons.groups_outlined),
+              selectedIcon:Icon(Icons.groups,color:EdmColors.green),label:'Participants'),
+            NavigationDestination(icon: Icon(Icons.person_outline),
+              selectedIcon:Icon(Icons.person,color:EdmColors.green),label:'Profile'),
           ],
         ),
       );
@@ -623,14 +830,15 @@ class EdmOrganizerDetails extends StatelessWidget {
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:store,builder:(context,_) {
     final e=store.events.firstWhere((x)=>x.id==event.id,orElse:()=>event);
     final editable=e.status==pending||e.status==rejected||e.status==published;
-    return Scaffold(appBar:AppBar(title:const Text('Manage event')),body:ListView(padding:const EdgeInsets.all(20),children:[
+    return Scaffold(appBar:AppBar(title:const Text('Manage event')),body:_edmPage([
       ClipRRect(borderRadius:BorderRadius.circular(20),child:poster(e)),const SizedBox(height:16),Wrap(spacing:8,children:[EdmPill(e.core,coreColor(e.core)),EdmPill(e.status,e.status==rejected?EdmColors.pink:EdmColors.tint)]),const SizedBox(height:12),heading(e.name),Text('${dateLabel(e.start)} · ${e.venue}'),const SizedBox(height:16),panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[heading('Verification'),const SizedBox(height:8),Text('Approval code: ${e.approvalCode}'),Text('Status: ${e.status}'),if(e.rejectionReason!=null)Text('Reason: ${e.rejectionReason}')]),color:EdmColors.tint,border:false),const SizedBox(height:16),Text(e.description),const SizedBox(height:12),Text(e.registrationRequired?'Registration required · ${e.quota==null?'Unlimited quota':'${e.quota} seats'}':'No registration required'),const SizedBox(height:20),
-      heading('Event committee (${e.committee.length})'),
+      _sectionHeader(Icons.groups_outlined,'Event committee (${e.committee.length})'),
+      if(e.committee.isEmpty) const Padding(padding:EdgeInsets.only(top:8),child:Text('No committee members assigned.')),
       _roster(e.committee),
       const SizedBox(height: 16),
       if(editable)FilledButton.icon(onPressed:()=>go(context,EdmEventForm(store:store,orgaId:e.orgaId,organiser:e.organiser,existing:e)),icon:const Icon(Icons.edit_outlined),label:Text(e.status==rejected?'Edit and resubmit':'Edit event')),
       if(editable)...[const SizedBox(height:8),OutlinedButton(onPressed:()async{final yes=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Cancel this event?'),content:const Text('Students will no longer be able to register.'),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Keep event')),TextButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Cancel event'))]));if(yes==true)store.cancel(e);},child:const Text('Cancel event'))]
-    ]));
+    ],width:820));
   });
 }
 
@@ -726,32 +934,122 @@ class _EdmEventFormState extends State<EdmEventForm> {
     if(requiredReg&&limited&&widget.existing!=null&&int.parse(quota.text.trim())<widget.existing!.confirmedCount){tell(context,'Quota cannot be below confirmed registrations.');return;}
     if(widget.store.duplicateCode(code.text.trim(),widget.existing?.id)){tell(context,'This approval code is already used by another event.');return;}
     final e=EdmEvent(committee: List<EdmMember>.unmodifiable(members), id:widget.existing?.id??'local-${DateTime.now().microsecondsSinceEpoch}',orgaId:widget.orgaId,organiser:widget.organiser,name:name.text.trim(),description:description.text.trim(),core:core,activity:activity,level:level,mode:mode,venue:venue.text.trim(),start:start!,end:end!,approvalCode:code.text.trim(),status:pending,fee:double.parse(fee.text.trim()),registrationRequired:requiredReg,quota:requiredReg&&limited?int.parse(quota.text.trim()):null,registrationStart:requiredReg?regStart:null,deadline:requiredReg?deadline:null,poster:image,posterUrl:imageUrl,confirmedCount:widget.existing?.confirmedCount??0);
-    widget.store.save(e);Navigator.pop(context);}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(widget.existing==null?'Create event':'Edit event'),actions:const[Padding(padding:EdgeInsets.only(right:16),child:EdmPill('Organiser',EdmColors.yellow))]),body:Form(key:key,child:ListView(padding:const EdgeInsets.all(20),children:[
-    field('Event title',name,hint:'Campus Leadership Workshop'),field('Description',description,lines:3),
-    const Text('Poster',style:TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:7),InkWell(onTap:pickPoster,borderRadius:BorderRadius.circular(20),child:panel(image!=null?ClipRRect(borderRadius:BorderRadius.circular(12),child:Image.memory(image!,height:130,width:double.infinity,fit:BoxFit.cover)):const SizedBox(height:72,child:Center(child:Row(mainAxisAlignment:MainAxisAlignment.center,children:[Icon(Icons.upload_outlined,color:EdmColors.green),SizedBox(width:8),Text('Upload event poster',style:TextStyle(fontWeight:FontWeight.w700))]))),color:EdmColors.tint)),const SizedBox(height:18),
-    const Text('MyCSD core (select one)',style:TextStyle(fontWeight:FontWeight.w700)),const SizedBox(height:7),Wrap(spacing:8,runSpacing:4,children:edmCores.map((s)=>ChoiceChip(label:Text(s),selected:core==s,selectedColor:coreColor(s),labelStyle:TextStyle(color:core==s&&s=='Entrepreneurship'?EdmColors.white:EdmColors.ink),onSelected:(_)=>setState(()=>core=s))).toList()),const SizedBox(height:18),
-    dropdown('Activity type',activity,edmActivities,(v)=>setState(()=>activity=v)),const SizedBox(height:12),dropdown('Event level',level,edmLevels,(v)=>setState(()=>level=v)),const SizedBox(height:12),dropdown('Event mode',mode,edmModes,(v)=>setState(()=>mode=v)),const SizedBox(height:16),
-    dateField('Event starts',start,(v)=>start=v),dateField('Event ends',end,(v)=>end=v),field('Venue / online meeting information',venue),field('Event fee (RM)',fee,type:const TextInputType.numberWithOptions(decimal:true),validator:(v){final n=double.tryParse(v??'');return n==null||!n.isFinite||n<0?'Enter a valid non-negative fee':null;}),
-    heading('Registration settings'),SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Registration required'),value:requiredReg,onChanged:(v)=>setState(()=>requiredReg=v)),if(requiredReg)...[SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Limited participant quota'),subtitle:const Text('Turn off for unlimited registrations'),value:limited,onChanged:(v)=>setState(()=>limited=v)),if(limited)field('Participant quota',quota,type:TextInputType.number,validator:(v){final n=int.tryParse(v??'');return n==null||n<=0?'Enter a positive number':null;}),dateField('Registration opens (optional)',regStart,(v)=>regStart=v),dateField('Register by',deadline,(v)=>deadline=v)],
-    const SizedBox(height: 16),
-    heading('Event committee (${members.length})'),
-    const SizedBox(height: 6),
-    const Text('Assign at least one student. Matric numbers are not yet verified.'),
-    _roster(members, edit: (i) => editMember(i),
-      remove: (i) => setState(() { members.removeAt(i); })),
-    const SizedBox(height: 12),
-    OutlinedButton.icon(onPressed: () => editMember(),
-      icon: const Icon(Icons.person_add_outlined), label: const Text('Add committee member')),
-    const SizedBox(height: 22),heading('University approval'),const SizedBox(height:8),field('Approval code',code,hint:'Enter university-issued code'),panel(const Text('Your event will remain unpublished until an administrator reviews the code. In this demo, editing an event also sends it back for review.'),color:EdmColors.tint,border:false),
-  ])),bottomNavigationBar:SafeArea(child:Padding(padding:const EdgeInsets.all(16),child:FilledButton(onPressed:submit,child:const Text('Submit for verification')))));
+    widget.store.save(e);
+    tell(context,'Event submitted for verification.');
+    Navigator.pop(context);}
+  Widget _formSection(IconData icon,String title,List<Widget> children,
+      {String? description})=>panel(Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    _sectionHeader(icon,title,description:description),const SizedBox(height:18),...children,
+  ]));
+
+  Widget _posterField() => Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Text('Event poster',style:const TextStyle(fontWeight:FontWeight.w700)),
+    const SizedBox(height:8),
+    InkWell(onTap:pickPoster,borderRadius:BorderRadius.circular(18),
+      child:panel(
+        image!=null || (imageUrl!=null && imageUrl!.isNotEmpty)
+          ? ClipRRect(borderRadius:BorderRadius.circular(12),child:
+            image!=null?Image.memory(image!,height:170,width:double.infinity,fit:BoxFit.cover):
+              Image.network(imageUrl!,height:170,width:double.infinity,fit:BoxFit.cover,
+                errorBuilder:(_,__,___)=>const Text('Poster unavailable. Tap to replace.')))
+          : const Column(children:[
+            Icon(Icons.add_photo_alternate_outlined,size:32,color:EdmColors.green),
+            SizedBox(height:6),Text('Upload event poster',style:TextStyle(fontWeight:FontWeight.w700)),
+            Text('Optional',style:TextStyle(color:EdmColors.muted,fontSize:12)),
+          ]),color:EdmColors.tint,border:false)),
+    if(image!=null || (imageUrl!=null && imageUrl!.isNotEmpty))
+      Wrap(spacing:8,children:[
+        TextButton.icon(onPressed:pickPoster,icon:const Icon(Icons.edit_outlined),label:const Text('Change poster')),
+        TextButton.icon(onPressed:()=>setState((){image=null;imageUrl=null;}),icon:const Icon(Icons.delete_outline),label:const Text('Remove')),
+      ]),
+  ]);
+
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(widget.existing==null?'Create event':'Edit event',
+      style:const TextStyle(fontWeight:FontWeight.w800))),
+    body:SafeArea(child:Align(alignment:Alignment.topCenter,
+      child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:840),
+        child:Form(key:key,child:SingleChildScrollView(
+          padding:const EdgeInsets.fromLTRB(20,16,20,24),
+          child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            _formSection(Icons.event_note_outlined,'Event details',[
+              field('Event title',name,hint:'Enter event title'),
+              field('Description',description,lines:3,hint:'Describe the activity'),
+              _posterField(),
+            ]),
+            const SizedBox(height:14),
+            _formSection(Icons.category_outlined,'Category and event type',[
+              const Text('MyCSD core (select one)',style:TextStyle(fontWeight:FontWeight.w700)),
+              const SizedBox(height:8),
+              Wrap(spacing:8,runSpacing:5,children:[
+                for(final item in {...edmCores,core})
+                  ChoiceChip(label:Text(item),selected:core==item,
+                    selectedColor:EdmColors.green,backgroundColor:EdmColors.white,
+                    labelStyle:TextStyle(color:core==item?Colors.white:EdmColors.ink),
+                    showCheckmark:false,onSelected:(_)=>setState(()=>core=item)),
+              ]),
+              const SizedBox(height:16),
+              dropdown('Activity type',activity,edmActivities,(v)=>setState(()=>activity=v)),
+              const SizedBox(height:12),
+              dropdown('Event level',level,edmLevels,(v)=>setState(()=>level=v)),
+              const SizedBox(height:12),
+              dropdown('Event mode',mode,edmModes,(v)=>setState(()=>mode=v)),
+            ]),
+            const SizedBox(height:14),
+            _formSection(Icons.calendar_today_outlined,'Schedule and venue',[
+              dateField('Event starts',start,(v)=>start=v),
+              dateField('Event ends',end,(v)=>end=v),
+              field('Venue / online meeting information',venue),
+              field('Event fee (RM)',fee,type:const TextInputType.numberWithOptions(decimal:true),
+                validator:(v){final n=double.tryParse(v??'');return n==null||!n.isFinite||n<0?'Enter a valid non-negative fee':null;}),
+            ]),
+            const SizedBox(height:14),
+            _formSection(Icons.assignment_outlined,'Registration settings',[
+              SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Registration required'),
+                value:requiredReg,onChanged:(v)=>setState(()=>requiredReg=v)),
+              if(requiredReg)...[
+                SwitchListTile(contentPadding:EdgeInsets.zero,title:const Text('Limited participant quota'),
+                  subtitle:const Text('Turn off for unlimited registrations'),value:limited,onChanged:(v)=>setState(()=>limited=v)),
+                if(limited)field('Participant quota',quota,type:TextInputType.number,
+                  validator:(v){final n=int.tryParse(v??'');return n==null||n<=0?'Enter a positive number':null;}),
+                dateField('Registration opens (optional)',regStart,(v)=>regStart=v),
+                if(regStart!=null) Align(alignment:Alignment.centerLeft,child:TextButton(
+                  onPressed:()=>setState(()=>regStart=null),child:const Text('Remove opening date'))),
+                dateField('Register by',deadline,(v)=>deadline=v),
+              ],
+            ]),
+            const SizedBox(height:14),
+            _formSection(Icons.groups_outlined,'Event committee (${members.length})',[
+              const Text('Assign at least one student using their matric number.'),
+              const SizedBox(height:5),
+              const Text('Matric numbers are not yet verified.',style:TextStyle(fontSize:12,color:EdmColors.muted)),
+              _roster(members,edit:(i)=>editMember(i),remove:(i)=>setState(()=>members.removeAt(i))),
+              const SizedBox(height:12),
+              OutlinedButton.icon(onPressed:()=>editMember(),icon:const Icon(Icons.person_add_outlined),
+                label:const Text('Add committee member')),
+            ]),
+            const SizedBox(height:14),
+            _formSection(Icons.verified_user_outlined,'University approval',[
+              field('Approval code',code,hint:'Enter university-issued code'),
+              panel(const Text('Your event remains unpublished until an administrator verifies the code. Edited events are also submitted for review.'),
+                color:EdmColors.tint,border:false),
+            ]),
+          ]),
+        )),
+      ),
+    )),
+    bottomNavigationBar:SafeArea(child:Align(heightFactor:1,alignment:Alignment.center,
+      child:ConstrainedBox(constraints:const BoxConstraints(maxWidth:840),
+        child:Padding(padding:const EdgeInsets.all(16),child:SizedBox(width:double.infinity,
+          child:FilledButton.icon(onPressed:submit,icon:const Icon(Icons.send_outlined),label:const Text('Submit for verification'))))))),
+  );
 }
 
 class EdmAdminPage extends StatelessWidget {
   const EdmAdminPage({super.key,required this.store});final EdmDemoStore store;
   @override Widget build(BuildContext context)=>AnimatedBuilder(animation:store,builder:(context,_) {
     final items=store.events.where((e)=>e.status==pending).toList();
-    return Scaffold(appBar:AppBar(title:const Text('Event verification')),body:ListView(padding:const EdgeInsets.all(20),children:[heading('Pending submissions'),const SizedBox(height:5),Text('${items.length} awaiting review'),const SizedBox(height:16),if(items.isEmpty)panel(const Text('No submissions waiting for review.')),...items.map((e)=>Padding(padding:const EdgeInsets.only(bottom:12),child:InkWell(onTap:()=>go(context,EdmAdminReview(store:store,event:e)),child:panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const EdmPill(pending,EdmColors.yellow),const SizedBox(height:8),heading(e.name),Text(e.organiser),Text(dateLabel(e.start)),const Align(alignment:Alignment.centerRight,child:Icon(Icons.chevron_right))]))))) ]));
+    return Scaffold(appBar:AppBar(title:const Text('Event verification')),body:_edmPage([heading('Pending submissions'),const SizedBox(height:5),Text('${items.length} awaiting review'),const SizedBox(height:16),if(items.isEmpty)_emptyState(Icons.verified_outlined,'All caught up','No submissions waiting for review.'),...items.map((e)=>Padding(padding:const EdgeInsets.only(bottom:12),child:InkWell(onTap:()=>go(context,EdmAdminReview(store:store,event:e)),child:panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[const EdmPill(pending,EdmColors.yellow),const SizedBox(height:8),heading(e.name),Text(e.organiser),Text(dateLabel(e.start)),const Align(alignment:Alignment.centerRight,child:Icon(Icons.chevron_right))]))))) ]));
   });
 }
 class EdmAdminReview extends StatefulWidget {
@@ -762,7 +1060,7 @@ class _EdmAdminReviewState extends State<EdmAdminReview> {
   bool checked=false; final reason=TextEditingController();
   @override void dispose(){reason.dispose();super.dispose();}
   Future<void> reject() async {reason.clear();final value=await showDialog<String>(context:context,builder:(ctx)=>AlertDialog(title:const Text('Reject submission'),content:TextField(controller:reason,decoration:const InputDecoration(labelText:'Reason for rejection'),maxLines:3),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Back')),TextButton(onPressed:(){if(reason.text.trim().isEmpty){return;}Navigator.pop(ctx,reason.text.trim());},child:const Text('Reject'))]));if(value!=null&&mounted){widget.store.decide(widget.event,false,reason:value);Navigator.pop(context);}}
-  @override Widget build(BuildContext context){final e=widget.event;return Scaffold(appBar:AppBar(title:const Text('Review submission')),body:ListView(padding:const EdgeInsets.all(20),children:[ClipRRect(borderRadius:BorderRadius.circular(20),child:poster(e)),const SizedBox(height:16),const EdmPill(pending,EdmColors.yellow),const SizedBox(height:10),heading(e.name),Text('Organised by ${e.organiser}'),const SizedBox(height:14),Text(e.description),Text('${dateLabel(e.start)} · ${e.venue}'),Text('${e.core} · ${e.activity} · ${e.level} · ${e.mode}'),const SizedBox(height:16),panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[heading('Approval code'),const SizedBox(height:8),SelectableText(e.approvalCode,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w800)),TextButton.icon(onPressed:(){Clipboard.setData(ClipboardData(text:e.approvalCode));tell(context,'Code copied');},icon:const Icon(Icons.copy),label:const Text('Copy code')),const Text('Check the code and event details using the authorized university source. This demo does not connect to BHEPA.'),CheckboxListTile(contentPadding:EdgeInsets.zero,title:const Text('I have verified the code and event details'),value:checked,onChanged:(v)=>setState(()=>checked=v??false))]),color:EdmColors.tint,border:false),const SizedBox(height:20),FilledButton(onPressed:checked?(){widget.store.decide(e,true);Navigator.pop(context);}:null,child:const Text('Approve and publish')),const SizedBox(height:10),OutlinedButton(onPressed:reject,child:const Text('Reject submission'))]));}
+  @override Widget build(BuildContext context){final e=widget.event;return Scaffold(appBar:AppBar(title:const Text('Review submission')),body:_edmPage([ClipRRect(borderRadius:BorderRadius.circular(20),child:poster(e)),const SizedBox(height:16),const EdmPill(pending,EdmColors.yellow),const SizedBox(height:10),heading(e.name),Text('Organised by ${e.organiser}'),const SizedBox(height:14),Text(e.description),Text('${dateLabel(e.start)} · ${e.venue}'),Text('${e.core} · ${e.activity} · ${e.level} · ${e.mode}'),const SizedBox(height:16),panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[heading('Approval code'),const SizedBox(height:8),SelectableText(e.approvalCode,style:const TextStyle(fontSize:20,fontWeight:FontWeight.w800)),TextButton.icon(onPressed:(){Clipboard.setData(ClipboardData(text:e.approvalCode));tell(context,'Code copied');},icon:const Icon(Icons.copy),label:const Text('Copy code')),const Text('Check the code and event details using the authorized university source. Verification must be completed using the official university source.'),CheckboxListTile(contentPadding:EdgeInsets.zero,title:const Text('I have verified the code and event details'),value:checked,onChanged:(v)=>setState(()=>checked=v??false))]),color:EdmColors.tint,border:false),const SizedBox(height:20),FilledButton(onPressed:checked?(){widget.store.decide(e,true);Navigator.pop(context);}:null,child:const Text('Approve and publish')),const SizedBox(height:10),OutlinedButton(onPressed:reject,child:const Text('Reject submission'))]));}
 }
 
 // Demo-only entry point. Replace role selection with the group's actual auth routing.
@@ -773,5 +1071,5 @@ class EdmDemoHome extends StatefulWidget {
 class _EdmDemoHomeState extends State<EdmDemoHome>{
   final store=EdmDemoStore();
   @override void dispose(){store.dispose();super.dispose();}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('MyCSD · EDM preview')),body:ListView(padding:const EdgeInsets.all(20),children:[panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[heading('Campus Bloom'),const SizedBox(height:8),const Text('UI demo · sample data only. Select a role to preview its screens.')]),color:EdmColors.yellow,border:false),const SizedBox(height:18),FilledButton.icon(onPressed:()=>go(context,EdmDiscoverPage(store:store,recommendedIds:const['E001'])),icon:const Icon(Icons.explore_outlined),label:const Text('Student · Discover')),const SizedBox(height:12),FilledButton.icon(onPressed:()=>go(context,EdmOrganizerPage(store:store)),icon:const Icon(Icons.event_outlined),label:const Text('Organiser · My events')),const SizedBox(height:12),FilledButton.icon(onPressed:()=>go(context,EdmAdminPage(store:store)),icon:const Icon(Icons.verified_user_outlined),label:const Text('Admin · Verify events')),const SizedBox(height:20),const Text('Changes are shared between demo screens until the app restarts. Registration, authentication and official verification are not connected.') ]));
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('MyCSD · EDM preview')),body:ListView(padding:const EdgeInsets.all(20),children:[panel(Column(crossAxisAlignment:CrossAxisAlignment.start,children:[heading('Campus Bloom'),const SizedBox(height:8),const Text('Select a role to preview its screens using sample data.')]),color:EdmColors.yellow,border:false),const SizedBox(height:18),FilledButton.icon(onPressed:()=>go(context,EdmDiscoverPage(store:store,recommendedIds:const['E001'])),icon:const Icon(Icons.explore_outlined),label:const Text('Student · Discover')),const SizedBox(height:12),FilledButton.icon(onPressed:()=>go(context,EdmOrganizerPage(store:store)),icon:const Icon(Icons.event_outlined),label:const Text('Organiser · My events')),const SizedBox(height:12),FilledButton.icon(onPressed:()=>go(context,EdmAdminPage(store:store)),icon:const Icon(Icons.verified_user_outlined),label:const Text('Admin · Verify events')),const SizedBox(height:20),const Text('Changes are shared between preview screens until the app restarts. Registration, authentication and official verification are not connected.') ]));
 }
