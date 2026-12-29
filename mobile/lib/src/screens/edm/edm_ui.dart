@@ -4,6 +4,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:mobile/src/screens/profile/student_profile.dart';
 import 'package:mobile/src/screens/profile/organiser_profile.dart';
 import 'package:mobile/src/screens/recommendation/recommendation_section.dart';
+import '../calendar/calendar_page.dart';
 
 // Colours from the group's original design.
 class EdmColors {
@@ -141,6 +142,21 @@ class EdmDemoStore extends ChangeNotifier {
   final List<EdmEvent> events = [];
   final Set<String> bookmarks = {};
   void toggleBookmark(String id) { if (!bookmarks.add(id)) bookmarks.remove(id); notifyListeners(); }
+    void setBookmarks(Set<String> ids) {
+    bookmarks
+      ..clear()
+      ..addAll(ids);
+    notifyListeners();
+  }
+
+  void setBookmarkStatus(String id, bool isBookmarked) {
+    if (isBookmarked) {
+      bookmarks.add(id);
+    } else {
+      bookmarks.remove(id);
+    }
+    notifyListeners();
+  }
   bool duplicateCode(String code, String? exceptId) => events.any((e) => e.id != exceptId && e.approvalCode.toUpperCase() == code.toUpperCase());
   void save(EdmEvent event) {
     final i = events.indexWhere((e) => e.id == event.id);
@@ -437,12 +453,12 @@ class _EdmDiscoverPageState extends State<EdmDiscoverPage> {
     return Scaffold(
       body: IndexedStack(
         index: tab,
-        children: [
-          discover,
-          eventList(saved: true),
-          eventList(saved: false),
-          planner,
-        ],
+children: [
+  discover,
+  eventList(saved: true),
+  tab == 2 ? const CalendarPage() : const SizedBox.shrink(),
+  planner,
+],
       ),
       bottomNavigationBar: DecoratedBox(
         decoration: const BoxDecoration(

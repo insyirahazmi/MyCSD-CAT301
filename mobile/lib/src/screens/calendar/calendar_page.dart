@@ -3,10 +3,12 @@ import 'package:table_calendar/table_calendar.dart';
 import 'package:intl/intl.dart';
 import '../notification/notification_page.dart';
 import 'conflict_detector.dart';
+import '../notification/push_notification_service.dart';
 
 import '../../theme/app_theme.dart';
 import 'calendar_event.dart';
 import 'dummy_events.dart';
+import 'calendar_service.dart';
 
 class CalendarPage extends StatefulWidget {
   const CalendarPage({super.key});
@@ -19,12 +21,75 @@ class _CalendarPageState extends State<CalendarPage> {
   DateTime _focusedDay = DateTime.now();
   DateTime _selectedDay = DateTime.now();
 
-  // Retrieve events for a selected date.
-  List<CalendarEvent> _getEventsForDay(DateTime day) {
-    return dummyEvents.where((event) {
-      return isSameDay(event.startAt, day);
-    }).toList();
+  final CalendarService _calendarService =
+      CalendarService();
+
+  List<CalendarEvent> _calendarEvents = [];
+
+  bool _isLoading = true;
+  bool _isDemoMode = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCalendarEvents();
   }
+
+  Future<void> _loadCalendarEvents() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+      _calendarEvents = [];
+    });
+
+    try {
+      final userId = _calendarService.currentUserId;
+
+      // Use dummy data when no student is logged in.
+      if (userId == null) {
+        if (!mounted) return;
+
+        setState(() {
+          _isDemoMode = true;
+          _calendarEvents =
+              List<CalendarEvent>.from(dummyEvents);
+          _isLoading = false;
+        });
+
+        return;
+      }
+
+// Retrieve actual registered and bookmarked events.
+final events = await _calendarService
+    .getCalendarEvents();
+
+      if (!mounted) return;
+
+      setState(() {
+        _isDemoMode = false;
+        _calendarEvents = events;
+        _isLoading = false;
+      });
+    } catch (error) {
+      debugPrint('Calendar loading error: $error');
+
+      if (!mounted) return;
+
+      setState(() {
+        _errorMessage = 'Unable to load calendar events.';
+        _isLoading = false;
+      });
+    }
+  }
+
+
+// Retrieve events for a selected date.
+List<CalendarEvent> _getEventsForDay(DateTime day) {
+  return _calendarEvents.where((event) {
+    return isSameDay(event.startAt, day);
+  }).toList();
+}
 
   // Determine the colour of each event type.
   Color _getEventColor(CalendarEventType type) {
@@ -68,6 +133,7 @@ class _CalendarPageState extends State<CalendarPage> {
 
     return Scaffold(
       appBar: AppBar(
+        automaticallyImplyLeading: false,
         title: const Text(
           'My Calendar',
           style: TextStyle(
@@ -75,6 +141,48 @@ class _CalendarPageState extends State<CalendarPage> {
           ),
         ),
         actions: [
+
+          IconButton(
+  icon: const Icon(Icons.notifications_active_outlined),
+  tooltip: 'Enable push notifications',
+  onPressed: () async {
+    try {
+      final token =
+          await PushNotificationService().initialize();
+
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            token != null
+                ? 'Push notifications enabled!'
+                : 'Notification permission not granted or token unavailable.',
+          ),
+        ),
+      );
+    } catch (error) {
+      debugPrint('Push notification error: $error');
+
+      if (!context.mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Unable to enable push notifications.',
+          ),
+        ),
+      );
+    }
+  },
+),
+          
+          IconButton(
+  icon: const Icon(Icons.refresh),
+  tooltip: 'Refresh calendar',
+  onPressed: _isLoading ? null : _loadCalendarEvents,
+),
+
           IconButton(
             icon: const Icon(Icons.notifications_outlined),
             onPressed: () {
@@ -117,8 +225,46 @@ class _CalendarPageState extends State<CalendarPage> {
 
             const SizedBox(height: 20),
 
+              // Loading indicator
+            if (_isLoading)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 16),
+                child: LinearProgressIndicator(
+                  color: AppColors.green,
+                ),
+              ),
+
+            // Error message
+            if (_errorMessage != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Column(
+                  children: [
+                    Text(_errorMessage!),
+                    TextButton(
+                      onPressed: _loadCalendarEvents,
+                     child: const Text('Try again'),
+                    ),
+                 ],
+                ),
+              ),
+
+              // Demo mode indicator
+              if (_isDemoMode && !_isLoading && _errorMessage == null)
+              const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                child: Text(
+                  'Demo mode - displaying sample events',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ),
+
             // Calendar section
             Container(
+
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
                 color: Colors.white,
@@ -252,7 +398,15 @@ class _CalendarPageState extends State<CalendarPage> {
             const SizedBox(height: 12),
 
             // Display events for the selected date
-            if (selectedEvents.isEmpty)
+            if (_isLoading)
+              const Center(
+                child: CircularProgressIndicator(
+                  color: AppColors.green,
+                ),
+              )
+            else if (_errorMessage != null)
+              const SizedBox.shrink()
+            else if (selectedEvents.isEmpty)
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(24),
@@ -328,7 +482,7 @@ class _CalendarPageState extends State<CalendarPage> {
 
     final conflicts = ConflictDetector.findConflicts(
       event,
-      dummyEvents,
+      _calendarEvents,
     );
 
     final hasConflict = conflicts.isNotEmpty;
